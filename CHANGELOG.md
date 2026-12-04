@@ -138,7 +138,7 @@ Integrated from the community fork **[navgatt/hugo-gpx-module](https://github.co
 For questions or issues:
 - **Author**: Martin Vögeli
 - **Demo**: [go-offroad.ch](https://go-offroad.ch)
-- **Repository**: [GitHub Issues](https://github.com/ravelzh/hugo-gpx-module/issues)
+- **Repository**: [GitHub Issues](https://github.com/karstenmueller/hugo-gpx-module/issues)
 
 ## Contributing
 

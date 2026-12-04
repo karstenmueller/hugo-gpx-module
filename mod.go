@@ -5,4 +5,5 @@ package hugogpxmap
 //
 // Author: Martin Vögeli
 // Demo: https://go-offroad.ch
-// GitHub: https://github.com/ravelzh/hugo-gpx-module
+// GitHub: https://github.com/karstenmueller/hugo-gpx-module
+// Original: https://github.com/ravelzh/hugo-gpx-module
