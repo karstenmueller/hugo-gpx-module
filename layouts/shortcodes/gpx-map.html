@@ -32,31 +32,47 @@ Licensed under the Apache License, Version 2.0
 {{- $statMinWidth := .Get "stat-min-width" | default ($gpxConf.statMinWidth | default "110px") -}}
 {{- $id := printf "gpx-map-%d" .Ordinal -}}
 
-{{- /* Features (Stats/Controls) */ -}}
-{{- $defStats := index $gpxConf "showStats" | default "true" -}}
-{{- $showStats := .Get "show-stats" | default $defStats -}}
-{{- $defRouteSelector := index $gpxConf "showRouteSelector" | default "true" -}}
-{{- $showRouteSelector := .Get "show-route-selector" | default $defRouteSelector -}}
+{{- /* Boolean options
+     Shortcode params arrive as strings ("false"), site config as bools.
+     Hugo's `default` treats a bool false as "not set", and a string "false"
+     is truthy in JS. So every flag is normalized here to a real bool.
+     Site config keys are the param names without dashes (lowercased by Hugo),
+     e.g. show-stats -> showStats, elevation-info -> elevationInfo. */ -}}
+{{- $flagDefaults := dict
+  "show-stats" true
+  "show-route-selector" true
+  "elevation" true
+  "elevation-info" true
+  "markers" true
+  "show-unit-toggle" false
+  "show-seamarks" false
+-}}
+{{- $flags := dict -}}
+{{- range $name, $def := $flagDefaults -}}
+  {{- $val := $def -}}
+  {{- $cfgKey := replace $name "-" "" -}}
+  {{- if isset $gpxConf $cfgKey -}}{{- $val = index $gpxConf $cfgKey -}}{{- end -}}
+  {{- if eq $name "elevation-info" -}}
+    {{- with $.Get "elevation_info" -}}{{- $val = . -}}{{- end -}}
+  {{- end -}}
+  {{- with $.Get $name -}}{{- $val = . -}}{{- end -}}
+  {{- $flags = merge $flags (dict $name (eq (lower (printf "%v" $val)) "true")) -}}
+{{- end -}}
+{{- $showStats := index $flags "show-stats" -}}
+{{- $showRouteSelector := index $flags "show-route-selector" -}}
+{{- $showElevation := index $flags "elevation" -}}
+{{- $showEleInfo := index $flags "elevation-info" -}}
+{{- $showMarkers := index $flags "markers" -}}
+{{- $showUnitToggle := index $flags "show-unit-toggle" -}}
+{{- $showSeamarks := index $flags "show-seamarks" -}}
 
 {{- /* Elevation Profile Config */ -}}
-{{- $defEle := index $gpxConf "elevation" | default "true" -}}
-{{- $showElevation := .Get "elevation" | default $defEle -}}
 {{- $eleHeight := .Get "elevation-height" | default ($gpxConf.elevationHeight | default "150px") -}}
 {{- $eleColor := .Get "elevation-color" | default ($gpxConf.elevationColor | default "#2980b9") -}}
-{{- $defEleInfo := index $gpxConf "elevationInfo" | default "true" -}}
-{{- $showEleInfo := .Get "elevation-info" | default (.Get "elevation_info" | default $defEleInfo) -}}
 
 {{- /* Marker Config */ -}}
-{{- $defMarkers := index $gpxConf "markers" | default "true" -}}
-{{- $showMarkers := .Get "markers" | default $defMarkers -}}
 {{- $markerStartColor := .Get "marker-start-color" | default ($gpxConf.markerStartColor | default "#2ecc71") -}}
 {{- $markerEndColor := .Get "marker-end-color" | default ($gpxConf.markerEndColor | default "#e74c3c") -}}
-
-{{- /* Marine Options */ -}}
-{{- $defUnitToggle := index $gpxConf "showUnitToggle" | default "false" -}}
-{{- $showUnitToggle := .Get "show-unit-toggle" | default $defUnitToggle -}}
-{{- $defSeamarks := index $gpxConf "showSeamarks" | default "false" -}}
-{{- $showSeamarks := .Get "show-seamarks" | default $defSeamarks -}}
 
 {{- /* Track Line Style */ -}}
 {{- $lineWeight := $gpxConf.lineWeight | default 4 -}}
@@ -106,6 +122,11 @@ Licensed under the Apache License, Version 2.0
   {{- else -}}
     {{- with resources.Get . -}}
       {{- $resolved = .RelPermalink -}}
+    {{- else -}}
+      {{- /* static/ file: without a leading slash the browser would resolve it relative to the page */ -}}
+      {{- if not (or (hasPrefix $resolved "/") (strings.Contains $resolved "://")) -}}
+        {{- $resolved = relURL $resolved -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
   {{- $gpxFiles = $gpxFiles | append $resolved -}}
@@ -171,7 +192,7 @@ Licensed under the Apache License, Version 2.0
         style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem;">
         <h4 style="margin: 0; font-size: 1.1rem; color: #495057 !important;">🗺️ {{ $txtRoutes }}</h4>
         <div class="gpx-route-controls">
-          {{- if eq (printf "%v" $showUnitToggle) "true" -}}
+          {{- if $showUnitToggle -}}
           <button type="button" class="gpx-btn gpx-unit-btn" id="{{ $id }}-unit-toggle" data-action="unit-toggle"
             aria-label="Toggle units: Kilometers (km) / Nautical Miles (nm)"
             style="background: #0056b3; color: white; border: none; border-radius: 4px; padding: 0.25rem 0.5rem; margin-right: 0.25rem; cursor: pointer; font-size: 0.8rem; min-width: 2.5rem;"
@@ -197,7 +218,7 @@ Licensed under the Apache License, Version 2.0
   </div>
 
   <!-- Statistics -->
-  {{- if eq (printf "%v" $showStats) "true" -}}
+  {{- if $showStats -}}
   <div class="gpx-stats" id="{{ $id }}-stats" style="margin-top: 1rem; display: none;">
     <div class="gpx-box-style" style="border-radius: 8px; padding: 1rem;">
       <h4 style="margin: 0 0 0.75rem 0; font-size: 1.1rem; color: #495057 !important;">📊 {{ $txtSummary }}</h4>
@@ -250,7 +271,7 @@ Licensed under the Apache License, Version 2.0
     },
     view: { lat: {{ $startLat }}, lon: {{ $startLon }}, zoom: {{ $startZoom }} },
     style: { weight: {{ $lineWeight }}, opacity: {{ $lineOpacity }} },
-    colors: {{ $colorList | jsonify }},
+    colors: {{ $colorList }},
     txt: {
       standard: '{{ $txtLayerStandard }}',
       topo: '{{ $txtLayerTopo }}',

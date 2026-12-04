@@ -530,13 +530,13 @@
       const height = container.clientHeight - margin.top - margin.bottom;
       const color = this.config.ele.color;
       const svg = d3.select("#" + containerId).append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom).append("g").attr("transform", `translate(${margin.left},${margin.top})`);
-      const x = d3.scaleLinear().domain(d3.extent(data, d => this.isNautical ? d.dist * 0.539957 : d.dist)).range([0, width]);
+      const x = d3.scaleLinear().domain(d3.extent(data, d => this.useNauticalMiles ? d.dist * 0.539957 : d.dist)).range([0, width]);
       const yExtent = d3.extent(data, d => d.ele);
       const yPadding = (yExtent[1] - yExtent[0]) * 0.1;
       const y = d3.scaleLinear().domain([yExtent[0] - yPadding, yExtent[1] + yPadding]).range([height, 0]);
 
-      svg.append("path").datum(data).attr("fill", color).attr("fill-opacity", 0.2).attr("stroke", color).attr("stroke-width", 2).attr("d", d3.area().x(d => x(this.isNautical ? d.dist * 0.539957 : d.dist)).y0(height).y1(d => y(d.ele)));
-      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.isNautical ? " nm" : " km")));
+      svg.append("path").datum(data).attr("fill", color).attr("fill-opacity", 0.2).attr("stroke", color).attr("stroke-width", 2).attr("d", d3.area().x(d => x(this.useNauticalMiles ? d.dist * 0.539957 : d.dist)).y0(height).y1(d => y(d.ele)));
+      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.useNauticalMiles ? " nm" : " km")));
       svg.append("g").call(d3.axisLeft(y).ticks(5));
 
       const focusCircle = svg.append("circle").attr("class", "elevation-focus-circle").attr("r", 5).attr("fill", this.config.markerEndColor).style("opacity", 0);
