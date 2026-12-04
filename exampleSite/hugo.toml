@@ -4,7 +4,7 @@ title = 'GPX Module Test Site'
 
 [module]
   [[module.imports]]
-    path = "github.com/ravelzh/hugo-gpx-module"
+    path = "github.com/karstenmueller/hugo-gpx-module"
 
 [params.gpx]
   defaultLayer = "osm"
