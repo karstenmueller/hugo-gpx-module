@@ -90,7 +90,7 @@
       }
       return `
             <div class="gpx-popup-content">
-                <span class="gpx-popup-title">${routeName}</span>
+                <span class="gpx-popup-title">${escapeHtml(routeName)}</span>
                 <span class="gpx-popup-stat">📏 Dist: <b>${this.formatDistance(stats.distance)}</b></span>
                 ${elevHtml}
                 ${speedHtml}
@@ -574,9 +574,7 @@
     }
 
     addStartEndMarkers(index, geojson) {
-      const L = getLeaflet();
-      if (!L) return;
-      const markers = L.layerGroup();
+      const markers = Leaflet.layerGroup();
       geojson.features.forEach(f => {
         const coords = f.geometry.coordinates;
         const flat = (f.geometry.type === 'MultiLineString') ? coords.flat() : coords;
@@ -822,6 +820,13 @@
       const data = this._prepareSpeedData();
       if (data.length === 0) return false;
       container.style.display = 'block';
+      if (container.clientWidth <= 40 || container.clientHeight <= 30) {
+        // No layout size yet (fullscreen or hidden container): retry after the layout pass
+        this._eleRetries = (this._eleRetries || 0) + 1;
+        if (this._eleRetries <= 20) setTimeout(() => this._drawElevationProfile(), 100);
+        return true;
+      }
+      this._eleRetries = 0;
       d3.select("#" + containerId).selectAll("svg").remove();
 
       const conv = this.useNauticalMiles ? 1.943844 : 3.6, unit = this.speedUnit();
