@@ -12,7 +12,7 @@ Map Preview: [Blog Post](https://go-offroad.ch/en/adventures/jtte-tag-138-157-ma
 * **📈 Interactive Elevation Profile:** A D3.js-powered elevation chart with mouse-hover synchronization: hover over the chart to see the corresponding point on the map. Toggle visibility on/off.
 * **📋 Route Management:** The sidebar shows a summary per track (distance, elevation, duration) with checkboxes to show/hide tracks, instant GPX download buttons, and "Show All / Hide All / Focus" controls.
 * **🌍 Multiple Map Layers:** Switch between **OpenStreetMap**, **OpenTopoMap**, and **Satellite** imagery via an integrated layer control.
-* **⛵ Nautic Mode:** For marine adventures: `show-seamarks="true"` overlays **OpenSeaMap** seamarks and adds optional layers for **Harbors** with contact info and **sea depth shading** (GEBCO). Distances are shown in **Nautical Miles (nm)**, the chart under the map becomes a **speed profile** (knots over distance, average and optional hull speed as reference lines), and gain/loss figures are hidden by default (override with `units="km"` or `elevation-info="true"`; hide the speed profile with `speed-profile="false"`); marine mode never shows an elevation profile. An optional button (`show-unit-toggle="true"`) switches between **km** and **nm**.
+* **⛵ Nautic Mode:** For marine adventures: `show-seamarks="true"` overlays **OpenSeaMap** seamarks and adds an optional layer for **Harbors** with contact info and **sea depth shading** (EMODnet Bathymetry for European seas, GEBCO everywhere else; on by default, `depth-shading="false"` turns it off). Distances are shown in **Nautical Miles (nm)**, the chart under the map becomes a **speed profile** (knots over distance, average and optional hull speed as reference lines), and gain/loss figures are hidden by default (override with `units="km"` or `elevation-info="true"`; hide the speed profile with `speed-profile="false"`); marine mode never shows an elevation profile. An optional button (`show-unit-toggle="true"`) switches between **km** and **nm**.
 * **🌐 i18n Ready:** UI labels are fully translatable via Hugo's `i18n` system. Includes English and German out of the box.
 * **🎨 Fully Customizable:** Custom marker colors, track colors, elevation chart colors, and responsive sizing via parameters.
 * **✨ Excellent UX:** Smooth zoom animations (`flyToBounds`), route highlighting on hover, direct GPX download buttons, and **Fullscreen mode**.
@@ -112,8 +112,10 @@ This module is made possible by these awesome open-source projects:
 *   **[D3.js](https://d3js.org/)** - For the dynamic elevation profiles.
 *   **[OpenStreetMap](https://www.openstreetmap.org/)** - Standard map data.
 *   **[OpenTopoMap](https://opentopomap.org/)** - Topographic map tiles.
-*   **[Esri / ArcGIS Online](https://www.esri.com/)** - Satellite imagery.
-*   **[OpenSeaMap](https://www.openseamap.org/)** - Nautical seamark overlays.
+*   **[Esri / ArcGIS Online](https://www.esri.com/)** - Satellite imagery and the land mask that keeps the depth shading off land.
+*   **[OpenSeaMap](https://www.openseamap.org/)** - Nautical seamark overlays and the GEBCO WMS.
+*   **[EMODnet Bathymetry](https://emodnet.ec.europa.eu/en/bathymetry)** - Depth shading for European seas (DTM 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+*   **[GEBCO](https://www.gebco.net/)** - Global depth shading where EMODnet has no data (GEBCO 2021 grid).
 
 ## 👨‍💻 Author
 

@@ -210,6 +210,27 @@
         const topo = Leaflet.tileLayer(this.config.tiles.topo.url, { maxZoom: 17, attribution: this.config.tiles.topo.attr });
         const satellite = Leaflet.tileLayer(this.config.tiles.sat.url, { attribution: this.config.tiles.sat.attr });
 
+        // Helpers for the land mask of the depth shading. Esri Light Gray Canvas tiles send CORS
+        // headers, so their pixels can be read: water there is rgb(208,207,212), land neutral grey
+        // (r = g = b). The blue excess gives each pixel's water share (0..1), which keeps the
+        // anti-aliased coastline soft.
+        const ESRI_GRAY = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+        const loadImg = (url) => new Promise((resolve) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = url;
+        });
+        const pixels = (img) => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 256;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0, 256, 256);
+          return g.getImageData(0, 0, 256, 256).data;
+        };
+        const waterShare = (m, i) => (m[i + 3] === 0 || m[i] > 236) ? 0 : Math.min(1, Math.max(0, (m[i + 2] - m[i] - 0.5) / 3.5));
+
         const baseMaps = {};
         baseMaps[this.config.txt.standard] = osm;
         baseMaps[this.config.txt.topo] = topo;
@@ -220,27 +241,101 @@
         const seamarksEnabled = this.config.showSeamarks === true || this.config.showSeamarks === 'true';
         const harborsLabel = this.config.txt.harbors;
         if (seamarksEnabled) {
-          const sea = Leaflet.tileLayer(this.config.tiles.sea.url, { attribution: this.config.tiles.sea.attr });
+          // Own panes keep the order fixed: base map < depth shading < seamarks < tracks
+          if (!this.map.getPane('gpxDepth')) {
+            this.map.createPane('gpxDepth').style.zIndex = 250;
+            this.map.createPane('gpxSeamarks').style.zIndex = 260;
+          }
+          const sea = Leaflet.tileLayer(this.config.tiles.sea.url, { attribution: this.config.tiles.sea.attr, pane: 'gpxSeamarks' });
 
-          // WMS Layers for Marine Features
-          const wmsUrl = 'https://geoserver.openseamap.org/geoserver/wms';
-
-          // Sea depth profile: GEBCO 2021 shaded relief
-          const meeresprofil = Leaflet.tileLayer.wms(wmsUrl, {
+          // Sea depth profile (depth shading), two layers in one overlay:
+          // 1. GEBCO 2021 via OpenSeaMap WMS: global, sea only, used where EMODnet has no data
+          const gebco = Leaflet.tileLayer.wms('https://geoserver.openseamap.org/geoserver/wms', {
             layers: 'gebco2021:gebco_2021',
             format: 'image/png',
             transparent: true,
-            attribution: "GEBCO 2021"
+            opacity: 0.8,
+            pane: 'gpxDepth',
+            attribution: '<a href="https://www.gebco.net/" target="_blank" rel="noopener">GEBCO</a>'
           });
-
-
+          // 2. EMODnet Bathymetry DTM (WMS, GeoServer): European seas, much finer near the coast.
+          //    Coloured server-side with the GEBCO colour scale of the OpenSeaMap layer above, so
+          //    both layers match at zoom 7. ColorMap type "ramp" blends continuously between the
+          //    anchors (no steps), and bilinear interpolation smooths the ~115 m grid.
+          //    Areas without EMODnet data stay transparent (GEBCO shows through there).
+          const depthRamp = [ // [depth in m (negative = below sea level), colour, opacity]
+            [-5750, '#0D247F', 1], [-5250, '#122E8F', 1], [-4750, '#16399D', 1], [-4250, '#1C43AA', 1],
+            [-3750, '#214FB7', 1], [-3250, '#285CC1', 1], [-2750, '#3067CB', 1], [-2250, '#3A76D3', 1],
+            [-1875, '#4283DA', 1], [-1625, '#4E92E0', 1], [-1375, '#57A3E7', 1], [-1125, '#63B6EC', 1],
+            [-875, '#72C6F1', 1], [-625, '#82D2F5', 1], [-375, '#92DFF8', 1], [-175, '#A6F1FC', 1],
+            [-75, '#C1F7FD', 1], [-25, '#DBFFFF', 1],
+            // 0-25 m: GEBCO leaves this uncoloured; shallow water gets the blues of Orca
+            // (read from an Orca screenshot: 0-2 m rgb(140,184,208), 2-5 m rgb(184,210,226),
+            // 5-10 m rgb(210,228,236)), blended continuously into the GEBCO 25-50 m colour.
+            // The values here are lightened by the layer opacity 0.8 over white, so they are
+            // stored a bit darker to show the Orca colours on screen.
+            [-10, '#C7DDE7', 1], [-5, '#A6C7DB', 1], [-2, '#88B5CF', 1], [0, '#6FA6C4', 1],
+            // Drying flats (above chart datum, e.g. the Wadden Sea) in Orca's olive green
+            // rgb(198,206,174), with a sharp edge at the low-water line; tidal creeks stay blue.
+            // Land is cut away by the water mask below, so polders do not turn olive.
+            [0.01, '#B8C29A', 1], [8, '#B8C29A', 1],
+            [8.5, '#B8C29A', 0]  // higher ground: transparent
+          ];
+          const depthSld = '<?xml version="1.0" encoding="UTF-8"?>' +
+            '<StyledLayerDescriptor version="1.0.0" xmlns="http://www.opengis.net/sld" xmlns:ogc="http://www.opengis.net/ogc">' +
+            '<NamedLayer><Name>emodnet:mean</Name><UserStyle><FeatureTypeStyle><Rule><RasterSymbolizer>' +
+            '<ColorMap type="ramp">' +
+            depthRamp.map(([q, c, o]) => `<ColorMapEntry color="${c}" quantity="${q}" opacity="${o}"/>`).join('') +
+            '<ColorMapEntry color="#DBFFFF" quantity="10000" opacity="0"/></ColorMap>' +
+            '</RasterSymbolizer></Rule></FeatureTypeStyle></UserStyle></NamedLayer></StyledLayerDescriptor>';
+          // EMODnet also holds land heights near the coast, so polders, marshes and Köge below
+          // sea level would be coloured as sea. Each tile is therefore masked with the water
+          // share of the Esri Light Gray Canvas tile for the same place (see waterShare above).
+          const R = 20037508.342789244; // half the Web Mercator extent in m
+          const depthUrl = ({ x, y, z }) => {
+            const size = 2 * R / Math.pow(2, z);
+            const bbox = [-R + x * size, R - (y + 1) * size, -R + (x + 1) * size, R - y * size].join(',');
+            return 'https://ows.emodnet-bathymetry.eu/wms?service=WMS&request=GetMap&version=1.1.1' +
+              '&layers=emodnet:mean&styles=&format=image/png&transparent=true&srs=EPSG:3857' +
+              '&width=256&height=256&bbox=' + bbox +
+              '&interpolations=bilinear&SLD_BODY=' + encodeURIComponent(depthSld);
+          };
+          const MaskedDepthLayer = Leaflet.GridLayer.extend({
+            createTile(coords, done) {
+              const tile = document.createElement('canvas');
+              tile.width = tile.height = 256;
+              Promise.all([loadImg(depthUrl(coords)), loadImg(Leaflet.Util.template(ESRI_GRAY, coords))]).then(([dImg, mImg]) => {
+                if (dImg) {
+                  const g = tile.getContext('2d');
+                  g.drawImage(dImg, 0, 0, 256, 256);
+                  if (mImg) {
+                    const out = g.getImageData(0, 0, 256, 256);
+                    const d = out.data, m = pixels(mImg);
+                    for (let i = 0; i < d.length; i += 4) d[i + 3] = Math.round(d[i + 3] * waterShare(m, i));
+                    g.putImageData(out, 0, 0);
+                  }
+                }
+                done(null, tile);
+              });
+              return tile;
+            }
+          });
+          const emodnet = new MaskedDepthLayer({
+            minZoom: 7,          // coastal scale; ocean overviews stay with GEBCO only
+            maxNativeZoom: 16,   // deepest Esri mask level; scaled beyond
+            opacity: 0.8,        // same as GEBCO
+            pane: 'gpxDepth',
+            attribution: '<a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> (CC BY 4.0), land mask © Esri'
+          });
+          const meeresprofil = Leaflet.layerGroup([gebco, emodnet]);
 
           overlayMaps[this.config.txt.seamarks] = sea;
           overlayMaps[harborsLabel] = Leaflet.layerGroup(); // Placeholder for vector layer
           overlayMaps[this.config.txt.seaProfile] = meeresprofil;
 
-          // Activate Seamarks by default
+          // Activate Seamarks and the depth shading by default (depth-shading="false" starts without it)
           sea.addTo(this.map);
+          if (this.config.depthShading !== false) meeresprofil.addTo(this.map);
           this.harborLayer = overlayMaps[harborsLabel];
         }
 
