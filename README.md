@@ -86,6 +86,7 @@ To display a map, simply use the `gpx-map` shortcode in your Markdown content. T
 This module offers extensive configuration options, including:
 
   * Toggling markers (Start/End)
+  * Hiding the track download button (`download="false"`, or `download = false` under `params.gpx`)
   * Customizing colors
   * Dark mode
   * Disabling statistics
