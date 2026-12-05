@@ -157,8 +157,8 @@ Licensed under the Apache License, Version 2.0
 {{- $satUrl := $gpxConf.satUrl | default
 "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" -}}
 {{- $satAttr := $gpxConf.satAttr | default "© Esri" -}}
-{{- $osmSeaUrl := "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png" -}}
-{{- $osmSeaAttr := "Map data: © OpenSeaMap contributors" -}}
+{{- $osmSeaUrl := $gpxConf.seaUrl | default "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png" -}}
+{{- $osmSeaAttr := $gpxConf.seaAttr | default "Map data: © OpenSeaMap contributors" -}}
 {{- $defaultLayer := $gpxConf.defaultLayer | default "osm" -}}
 
 {{- /* --- 3. GPX FILE PARSING --- */ -}}
