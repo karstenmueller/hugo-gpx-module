@@ -50,6 +50,7 @@ Licensed under the Apache License, Version 2.0
   "markers" true
   "show-unit-toggle" false
   "show-seamarks" false
+  "download" true
 -}}
 {{- $flags := dict -}}
 {{- $explicit := dict -}}
@@ -88,6 +89,8 @@ Licensed under the Apache License, Version 2.0
 {{- $showMarkers := index $flags "markers" -}}
 {{- $showUnitToggle := index $flags "show-unit-toggle" -}}
 {{- $showSeamarks := index $flags "show-seamarks" -}}
+{{- /* Track download button (📥) in the route list. */ -}}
+{{- $download := index $flags "download" -}}
 
 {{- /* Distance unit: "km" or "nm". Param `units` > site config `units` >
      "nm" when seamarks or the unit toggle are on > "km". */ -}}
@@ -105,7 +108,7 @@ Licensed under the Apache License, Version 2.0
 {{- if .IsNamedParams -}}
   {{- $known := slice "file" "width" "height" "route-min-width" "stat-min-width"
     "elevation-height" "elevation-color" "marker-start-color" "marker-end-color" "elevation_info"
-    "show-stats" "show-route-selector" "elevation" "elevation-info" "speed-profile" "depth-shading" "markers" "show-unit-toggle" "show-seamarks" "units" "join-gap" "hull-speed" -}}
+    "show-stats" "show-route-selector" "elevation" "elevation-info" "speed-profile" "depth-shading" "markers" "show-unit-toggle" "show-seamarks" "download" "units" "join-gap" "hull-speed" -}}
   {{- range $k, $_ := .Params -}}
     {{- if not (or (in $known $k) (findRE `^file[0-9]+$` $k)) -}}
       {{- warnf "%s: hugo-gpx-module: unknown gpx-map parameter %q (ignored)" $.Position $k -}}
@@ -350,6 +353,7 @@ Licensed under the Apache License, Version 2.0
     defaultLayer: '{{ $defaultLayer }}',
     showUnitToggle: {{ $showUnitToggle }},
     showSeamarks: {{ $showSeamarks }},
+    download: {{ $download }},
     depthShading: {{ index $flags "depth-shading" }},
     units: {{ $units }},
     joinGap: {{ $joinGap }},

@@ -107,6 +107,21 @@ const fail = (name, detail) => { failed++; console.log(`  FAIL ${name}\n       $
   else pass('route selector escapes user text');
 }
 
+// ------------------------------------------------------- download switch
+// `download=false` must hide the 📥 button, and the click handler must not
+// assume the button exists.
+{
+  const js = readFileSync(JS, 'utf8');
+  const shortcode = readFileSync(join(ROOT, 'layouts/shortcodes/gpx-map.html'), 'utf8');
+  const problems = [];
+  if (!/this\.config\.download !== false \?/.test(js)) problems.push('button not conditional on config.download');
+  if (!/if \(downloadBtn\) downloadBtn\.addEventListener/.test(js)) problems.push('click handler not guarded');
+  if (!/"download" true/.test(shortcode)) problems.push('"download" missing from shortcode flag defaults');
+  if (!/download: \{\{ \$download \}\}/.test(shortcode)) problems.push('download not passed to JS config');
+  if (problems.length) fail('download button can be switched off', problems.join('; '));
+  else pass('download button can be switched off');
+}
+
 // ------------------------------------------------------------ css delivery
 // The stylesheet is plain CSS; it must not go through a Sass transpiler again
 // (libsass raised a deprecation warning in Hugo >= 0.153).
