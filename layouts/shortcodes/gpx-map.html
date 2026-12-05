@@ -66,6 +66,18 @@ Licensed under the Apache License, Version 2.0
 {{- $showUnitToggle := index $flags "show-unit-toggle" -}}
 {{- $showSeamarks := index $flags "show-seamarks" -}}
 
+{{- /* Warn about unknown named params (typos are otherwise ignored silently) */ -}}
+{{- if .IsNamedParams -}}
+  {{- $known := slice "file" "width" "height" "route-min-width" "stat-min-width"
+    "elevation-height" "elevation-color" "marker-start-color" "marker-end-color" "elevation_info"
+    "show-stats" "show-route-selector" "elevation" "elevation-info" "markers" "show-unit-toggle" "show-seamarks" -}}
+  {{- range $k, $_ := .Params -}}
+    {{- if not (or (in $known $k) (findRE `^file[0-9]+$` $k)) -}}
+      {{- warnf "%s: hugo-gpx-module: unknown gpx-map parameter %q (ignored)" $.Position $k -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
 {{- /* Elevation Profile Config */ -}}
 {{- $eleHeight := .Get "elevation-height" | default ($gpxConf.elevationHeight | default "150px") -}}
 {{- $eleColor := .Get "elevation-color" | default ($gpxConf.elevationColor | default "#2980b9") -}}
