@@ -43,8 +43,11 @@
 
       this.focusMarker = null;
       this.isElevationVisible = this.config.ele.active;
-      // Default to NM if toggle is shown (Nautic Mode), otherwise KM
-      this.useNauticalMiles = String(this.config.showUnitToggle) === 'true';
+      // Start unit comes from the shortcode (`units`: "km" | "nm").
+      // Older configs without it: NM if the unit toggle is shown, otherwise KM.
+      this.useNauticalMiles = this.config.units
+        ? this.config.units === 'nm'
+        : String(this.config.showUnitToggle) === 'true';
 
       this._harborHandler = this.loadHarbors.bind(this);
     }

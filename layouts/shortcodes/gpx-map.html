@@ -48,15 +48,28 @@ Licensed under the Apache License, Version 2.0
   "show-seamarks" false
 -}}
 {{- $flags := dict -}}
+{{- $explicit := dict -}}
 {{- range $name, $def := $flagDefaults -}}
   {{- $val := $def -}}
+  {{- $isSet := false -}}
   {{- $cfgKey := replace $name "-" "" -}}
-  {{- if isset $gpxConf $cfgKey -}}{{- $val = index $gpxConf $cfgKey -}}{{- end -}}
+  {{- if isset $gpxConf $cfgKey -}}{{- $val = index $gpxConf $cfgKey -}}{{- $isSet = true -}}{{- end -}}
   {{- if eq $name "elevation-info" -}}
-    {{- with $.Get "elevation_info" -}}{{- $val = . -}}{{- end -}}
+    {{- with $.Get "elevation_info" -}}{{- $val = . -}}{{- $isSet = true -}}{{- end -}}
   {{- end -}}
-  {{- with $.Get $name -}}{{- $val = . -}}{{- end -}}
+  {{- with $.Get $name -}}{{- $val = . -}}{{- $isSet = true -}}{{- end -}}
   {{- $flags = merge $flags (dict $name (eq (lower (printf "%v" $val)) "true")) -}}
+  {{- $explicit = merge $explicit (dict $name $isSet) -}}
+{{- end -}}
+{{- /* Marine mode: with seamarks on, the elevation profile and the gain/loss
+     figures are off by default (sea tracks have no useful elevation).
+     An explicit param or site config still wins. */ -}}
+{{- if index $flags "show-seamarks" -}}
+  {{- range slice "elevation" "elevation-info" -}}
+    {{- if not (index $explicit .) -}}
+      {{- $flags = merge $flags (dict . false) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- $showStats := index $flags "show-stats" -}}
 {{- $showRouteSelector := index $flags "show-route-selector" -}}
@@ -66,11 +79,23 @@ Licensed under the Apache License, Version 2.0
 {{- $showUnitToggle := index $flags "show-unit-toggle" -}}
 {{- $showSeamarks := index $flags "show-seamarks" -}}
 
+{{- /* Distance unit: "km" or "nm". Param `units` > site config `units` >
+     "nm" when seamarks or the unit toggle are on > "km". */ -}}
+{{- $units := "km" -}}
+{{- if or $showSeamarks $showUnitToggle -}}{{- $units = "nm" -}}{{- end -}}
+{{- with $gpxConf.units -}}{{- $units = . -}}{{- end -}}
+{{- with .Get "units" -}}{{- $units = . -}}{{- end -}}
+{{- $units = lower (printf "%v" $units) -}}
+{{- if not (in (slice "km" "nm") $units) -}}
+  {{- warnf "%s: hugo-gpx-module: units must be \"km\" or \"nm\", got %q; using km" .Position $units -}}
+  {{- $units = "km" -}}
+{{- end -}}
+
 {{- /* Warn about unknown named params (typos are otherwise ignored silently) */ -}}
 {{- if .IsNamedParams -}}
   {{- $known := slice "file" "width" "height" "route-min-width" "stat-min-width"
     "elevation-height" "elevation-color" "marker-start-color" "marker-end-color" "elevation_info"
-    "show-stats" "show-route-selector" "elevation" "elevation-info" "markers" "show-unit-toggle" "show-seamarks" -}}
+    "show-stats" "show-route-selector" "elevation" "elevation-info" "markers" "show-unit-toggle" "show-seamarks" "units" -}}
   {{- range $k, $_ := .Params -}}
     {{- if not (or (in $known $k) (findRE `^file[0-9]+$` $k)) -}}
       {{- warnf "%s: hugo-gpx-module: unknown gpx-map parameter %q (ignored)" $.Position $k -}}
@@ -149,30 +174,43 @@ Licensed under the Apache License, Version 2.0
 {{- errorf "hugo-gpx-module: At least one GPX file is required for the gpx-map shortcode (Page: %s)" .Page.Title -}}
 {{- end -}}
 
-{{- /* --- 5. ASSET LOADING (ONCE PER PAGE) --- */ -}}
-{{- if not (.Page.Scratch.Get "hugo-gpx-module-assets") -}}
-{{- .Page.Scratch.Set "hugo-gpx-module-assets" true -}}
-
-{{- /* 5.1 Vendor Assets */ -}}
+{{- /* --- 5. ASSET LOADING (ONCE PER PAGE) ---
+     The once-per-page guard runs in the browser, not in Hugo: .Page.Scratch
+     (an alias of .Page.Store since Hugo 0.138) survives `hugo server`
+     rebuilds, so a server-side flag dropped the assets after the first
+     live reload and every map stayed at "Loading map...". */ -}}
 {{- $leafletCss := resources.Get "hugo-gpx-module/lib/leaflet/leaflet.css" | minify | fingerprint -}}
-<link rel="stylesheet" href="{{ $leafletCss.RelPermalink }}" integrity="{{ $leafletCss.Data.Integrity }}"
-  crossorigin="anonymous">
-
 {{- $leafletJs := resources.Get "hugo-gpx-module/lib/leaflet/leaflet.js" | minify | fingerprint -}}
-<script src="{{ $leafletJs.RelPermalink }}" integrity="{{ $leafletJs.Data.Integrity }}"
-  crossorigin="anonymous"></script>
-
 {{- $d3Js := resources.Get "hugo-gpx-module/lib/d3/d3.min.js" | minify | fingerprint -}}
-<script src="{{ $d3Js.RelPermalink }}" integrity="{{ $d3Js.Data.Integrity }}" crossorigin="anonymous"></script>
-
-{{- /* 5.2 Module Assets */ -}}
 {{- $style := resources.Get "hugo-gpx-module/scss/style.scss" | toCSS (dict "targetPath" "css/gpx-module.css"
 "outputStyle" "compressed") | fingerprint -}}
-<link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
-
 {{- $script := resources.Get "hugo-gpx-module/js/gpx-map.js" | minify | fingerprint -}}
-<script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}"></script>
-{{- end -}}
+<script>
+(function () {
+  if (window.__hugoGpxModuleAssets) return;
+  window.__hugoGpxModuleAssets = true;
+  var head = document.head || document.getElementsByTagName('head')[0];
+  [
+    { href: {{ $leafletCss.RelPermalink }}, integrity: {{ $leafletCss.Data.Integrity }}, cors: true },
+    { href: {{ $style.RelPermalink }}, integrity: {{ $style.Data.Integrity }}, cors: false }
+  ].forEach(function (c) {
+    var l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = c.href; l.integrity = c.integrity;
+    if (c.cors) l.crossOrigin = 'anonymous';
+    head.appendChild(l);
+  });
+  [
+    { src: {{ $leafletJs.RelPermalink }}, integrity: {{ $leafletJs.Data.Integrity }}, cors: true },
+    { src: {{ $d3Js.RelPermalink }}, integrity: {{ $d3Js.Data.Integrity }}, cors: true },
+    { src: {{ $script.RelPermalink }}, integrity: {{ $script.Data.Integrity }}, cors: false }
+  ].forEach(function (j) {
+    var e = document.createElement('script');
+    e.src = j.src; e.integrity = j.integrity; e.async = false; /* keep order */
+    if (j.cors) e.crossOrigin = 'anonymous';
+    head.appendChild(e);
+  });
+})();
+</script>
 
 {{- /* --- 6. HTML OUTPUT --- */ -}}
 <section class="gpx-map-container" aria-label="{{ $txtSummary }}" style="
@@ -239,7 +277,7 @@ Licensed under the Apache License, Version 2.0
           style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
           <div class="stat-value" data-stat="distance"
             style="font-weight: bold; color: #28a745 !important; font-size: 1.4rem;">--</div>
-          <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtDist }} (km)</div>
+          <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtDist }} ({{ $units }})</div>
         </div>
         <div class="stat-item gpx-item-style"
           style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; justify-content: center;">
@@ -275,6 +313,7 @@ Licensed under the Apache License, Version 2.0
     defaultLayer: '{{ $defaultLayer }}',
     showUnitToggle: {{ $showUnitToggle }},
     showSeamarks: {{ $showSeamarks }},
+    units: {{ $units }},
     tiles: {
       osm: { url: '{{ $osmUrl }}', attr: '{{ $osmAttr | safeJS }}' },
       topo: { url: '{{ $topoUrl }}', attr: '{{ $topoAttr | safeJS }}' },
