@@ -632,11 +632,155 @@
       }
     }
 
+    /**
+     * Speed profile data (marine mode): one point per GPX point with speed over
+     * ground smoothed over a centred 3-minute window, course over ground and time.
+     * Points after a timestamp gap > 30 min start a new line piece (gap: true);
+     * single GPS jumps (step in and out > 3x median speed) are dropped.
+     */
+    _prepareSpeedData() {
+      const GAP_MS = 30 * 60 * 1000, HALF_WIN = 90 * 1000, MIN_SPAN = 60 * 1000;
+      const out = []; let totalDist = 0;
+      const ids = Array.from(this.routeData.keys()).sort((a, b) => a - b);
+      ids.forEach(id => {
+        if (!this.map.hasLayer(this.routeLayers.get(id))) return;
+        this.routeData.get(id).geojson.features.forEach(f => {
+          const segs = (f.geometry.type === 'MultiLineString') ? f.geometry.coordinates : [f.geometry.coordinates];
+          segs.forEach(seg => {
+            let pts = seg.filter(c => c[3]);
+            if (pts.length < 2) return;
+            // drop isolated GPS jumps
+            const v = (a, b) => (b[3] > a[3]) ? this._getDistance(a[1], a[0], b[1], b[0]) / ((b[3] - a[3]) / 1000) : 0;
+            const steps = []; for (let i = 1; i < pts.length; i++) steps.push(v(pts[i - 1], pts[i]));
+            const sorted = steps.slice().sort((a, b) => a - b);
+            const lim = Math.max(3 * sorted[Math.floor(sorted.length / 2)], 5);
+            pts = pts.filter((p, i) => !((i === 0 || steps[i - 1] > lim) && (i === pts.length - 1 || steps[i] > lim)));
+            // cumulative distance and runs split at time gaps; steps that are still
+            // implausibly fast (multi-point jumps) add to the x axis but not to speed
+            const P = []; let run = out.length ? 1 : 0;
+            for (let i = 0; i < pts.length; i++) {
+              const [lon, lat, , t] = pts[i];
+              let cum = 0;
+              if (i > 0) {
+                const prev = P[i - 1];
+                const d = this._getDistance(prev.lat, prev.lon, lat, lon);
+                totalDist += d;
+                if (!(t > prev.t) || t - prev.t > GAP_MS) run++;
+                const fast = t > prev.t && d / ((t - prev.t) / 1000) > lim;
+                cum = prev.cum + (fast ? 0 : d);
+              }
+              P.push({ lat, lon, t, cum, run, dist: totalDist / 1000 });
+            }
+            let j1 = 0, j2 = 0;
+            for (let i = 0; i < P.length; i++) {
+              const p = P[i];
+              while (P[j1].run !== p.run || p.t - P[j1].t > HALF_WIN) j1++;
+              if (j2 < i) j2 = i;
+              while (j2 + 1 < P.length && P[j2 + 1].run === p.run && P[j2 + 1].t - p.t <= HALF_WIN) j2++;
+              // sparse logging: always include at least one neighbour on each side
+              let a1 = j1, a2 = j2;
+              if (a1 === i && i > 0 && P[i - 1].run === p.run) a1 = i - 1;
+              if (a2 === i && i + 1 < P.length && P[i + 1].run === p.run) a2 = i + 1;
+              const span = P[a2].t - P[a1].t;
+              const gapBefore = i > 0 && P[i - 1].run !== p.run;
+              let speed = null, course = null;
+              if (span >= MIN_SPAN) {
+                speed = (P[a2].cum - P[a1].cum) / (span / 1000);
+                const toRad = Math.PI / 180, a = P[a1], b = P[a2];
+                const y = Math.sin((b.lon - a.lon) * toRad) * Math.cos(b.lat * toRad);
+                const x = Math.cos(a.lat * toRad) * Math.sin(b.lat * toRad) - Math.sin(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.cos((b.lon - a.lon) * toRad);
+                course = (Math.atan2(y, x) / toRad + 360) % 360;
+              }
+              out.push({ dist: p.dist, lat: p.lat, lon: p.lon, t: p.t, speed, course, gap: gapBefore || (out.length > 0 && i === 0) });
+            }
+          });
+        });
+      });
+      return out.some(d => d.speed !== null) ? out : [];
+    }
+
+    _drawSpeedProfile(container, tooltip) {
+      const containerId = container.id;
+      const data = this._prepareSpeedData();
+      if (data.length === 0) return false;
+      container.style.display = 'block';
+      d3.select("#" + containerId).selectAll("svg").remove();
+
+      const conv = this.useNauticalMiles ? 1.943844 : 3.6, unit = this.speedUnit();
+      const dx = d => this.useNauticalMiles ? d.dist * 0.539957 : d.dist;
+      const sp = d => d.speed * conv;
+      const margin = { top: 10, right: 5, bottom: 20, left: 35 };
+      const width = container.clientWidth - margin.left - margin.right;
+      const height = container.clientHeight - margin.top - margin.bottom;
+      const color = this.config.speedColor || '#17a2b8';
+      const svg = d3.select("#" + containerId).append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom).append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+      // reference lines: average under way (visible routes) and optional hull speed
+      let mDist = 0, mTime = 0;
+      this.routeLayers.forEach((l, id) => { if (this.map.hasLayer(l)) { const s = this.routeStats.get(id); mDist += s.movingDist || 0; mTime += s.movingTime || 0; } });
+      const avg = mTime > 0 ? mDist / (mTime / 1000) * conv : null;
+      const hullKn = Number(this.config.hullSpeed) || 0;
+      const hull = hullKn > 0 ? hullKn / 1.943844 * conv : null;
+
+      const defined = data.filter(d => d.speed !== null);
+      const yMax = Math.max(d3.max(defined, sp), hull || 0, avg || 0) * 1.1 || 1;
+      const x = d3.scaleLinear().domain(d3.extent(data, dx)).range([0, width]);
+      const y = d3.scaleLinear().domain([0, yMax]).range([height, 0]);
+
+      // gaps (> 30 min without data) break the line and are shaded grey
+      data.forEach((d, i) => { if (d.gap && i > 0) svg.append("rect").attr("x", x(dx(data[i - 1]))).attr("y", 0).attr("width", Math.max(1, x(dx(d)) - x(dx(data[i - 1])))).attr("height", height).style("fill", "#e9ecef"); });
+      const isDef = (d, i) => d.speed !== null && !(d.gap);
+      svg.append("path").datum(data).attr("fill", color).attr("fill-opacity", 0.2).attr("stroke", "none")
+        .attr("d", d3.area().defined(isDef).x(d => x(dx(d))).y0(height).y1(d => y(sp(d))));
+      svg.append("path").datum(data).attr("fill", "none").style("stroke", color, "important").attr("stroke-width", 2)
+        .attr("d", d3.line().defined(isDef).x(d => x(dx(d))).y(d => y(sp(d))));
+
+      const refLine = (val, col, label) => {
+        if (val === null) return;
+        svg.append("path").attr("d", `M0,${y(val)}H${width}`).style("stroke", col, "important").style("stroke-dasharray", "5,4").attr("stroke-width", 1.5).attr("fill", "none");
+        svg.append("text").attr("x", width - 4).attr("y", y(val) - 3).attr("text-anchor", "end").text(`${label} ${val.toFixed(1)}`);
+      };
+      refLine(avg, '#28a745', 'Ø');
+      refLine(hull, '#dc3545', this.config.txt.hullSpeed || 'Hull');
+
+      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.useNauticalMiles ? " nm" : " km")));
+      svg.append("g").call(d3.axisLeft(y).ticks(5).tickFormat(d => d + " " + unit));
+
+      const focusCircle = svg.append("circle").attr("class", "elevation-focus-circle").attr("r", 5).attr("fill", color).style("opacity", 0);
+      const focusLine = svg.append("line").attr("class", "elevation-focus-line").style("opacity", 0).attr("y1", 0).attr("y2", height);
+      if (!this.focusMarker) this.focusMarker = Leaflet.circleMarker([0, 0], { radius: 6, color: this.config.markerEndColor, fillColor: this.config.markerEndColor, fillOpacity: 1 });
+      const fmtTime = t => new Date(t).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      svg.append("rect").attr("width", width).attr("height", height).style("fill", "none").style("pointer-events", "all")
+        .on("mouseover", () => { focusCircle.style("opacity", 1); focusLine.style("opacity", 1); tooltip.style.display = "block"; this.focusMarker.addTo(this.map); })
+        .on("mouseout", () => { focusCircle.style("opacity", 0); focusLine.style("opacity", 0); tooltip.style.display = "none"; this.focusMarker.remove(); })
+        .on("mousemove", (event) => {
+          const xVal = x.invert(d3.pointer(event)[0]);
+          const search = this.useNauticalMiles ? xVal / 0.539957 : xVal;
+          const idx = d3.bisector(d => d.dist).left(defined, search, 1);
+          const a = defined[idx - 1], b = defined[idx];
+          const d = (!b || (a && search - a.dist < b.dist - search)) ? a : b;
+          if (!d) return;
+          focusCircle.attr("cx", x(dx(d))).attr("cy", y(sp(d)));
+          focusLine.attr("x1", x(dx(d))).attr("x2", x(dx(d)));
+          let left = x(dx(d)) + 10;
+          if (left + 120 > width) left = x(dx(d)) - 130;
+          tooltip.innerHTML = `<strong style="color:#000!important;font-weight:bold;">${sp(d).toFixed(1)} ${unit}</strong> · ${Math.round(d.course)}°<br><span style="color:#000!important;">${fmtTime(d.t)} · ${dx(d).toFixed(1)} ${this.useNauticalMiles ? "nm" : "km"}</span>`;
+          tooltip.style.left = left + "px"; tooltip.style.top = Math.max(0, y(sp(d)) - 40) + "px";
+          this.focusMarker.setLatLng([d.lat, d.lon]);
+        });
+      return true;
+    }
+
     _drawElevationProfile() {
       const containerId = `${this.mapId}-elevation`;
       const container = document.getElementById(containerId);
       const tooltip = document.getElementById(`${this.mapId}-ele-tooltip`);
       if (!this.isElevationVisible) { container.style.display = 'none'; return; }
+      // marine mode: speed profile only, never elevation; no chart without timestamps
+      if (this.config.profile === 'speed') {
+        if (!this._drawSpeedProfile(container, tooltip)) { container.style.display = 'none'; if (this.focusMarker) this.focusMarker.remove(); }
+        return;
+      }
       const data = this._prepareElevationData();
       if (data.length === 0) { container.style.display = 'none'; if (this.focusMarker) this.focusMarker.remove(); return; }
       container.style.display = 'block';

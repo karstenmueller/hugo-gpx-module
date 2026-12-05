@@ -63,3 +63,6 @@ other = "Harbor"
 
 [gpx_speed]
 other = "Speed"
+
+[gpx_hull_speed]
+other = "Hull speed"
