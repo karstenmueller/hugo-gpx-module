@@ -159,6 +159,10 @@ Licensed under the Apache License, Version 2.0
 {{- $satAttr := $gpxConf.satAttr | default "© Esri" -}}
 {{- $osmSeaUrl := $gpxConf.seaUrl | default "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png" -}}
 {{- $osmSeaAttr := $gpxConf.seaAttr | default "Map data: © OpenSeaMap contributors" -}}
+{{- /* Calm base map for marine mode (replaces "Standard" there): Esri Light Gray Canvas, base + labels */ -}}
+{{- $marineUrl := $gpxConf.marineUrl | default "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" -}}
+{{- $marineLabelsUrl := $gpxConf.marineLabelsUrl | default "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" -}}
+{{- $marineAttr := $gpxConf.marineAttr | default "© Esri, HERE, Garmin, © OpenStreetMap contributors" -}}
 {{- $defaultLayer := $gpxConf.defaultLayer | default "osm" -}}
 
 {{- /* --- 3. GPX FILE PARSING --- */ -}}
@@ -355,7 +359,8 @@ Licensed under the Apache License, Version 2.0
       osm: { url: '{{ $osmUrl }}', attr: '{{ $osmAttr | safeJS }}' },
       topo: { url: '{{ $topoUrl }}', attr: '{{ $topoAttr | safeJS }}' },
       sat: { url: '{{ $satUrl }}', attr: '{{ $satAttr | safeJS }}' },
-      sea: { url: '{{ $osmSeaUrl }}', attr: '{{ $osmSeaAttr | safeJS }}' }
+      sea: { url: '{{ $osmSeaUrl }}', attr: '{{ $osmSeaAttr | safeJS }}' },
+      marine: { url: '{{ $marineUrl }}', labels: '{{ $marineLabelsUrl }}', attr: '{{ $marineAttr | safeJS }}' }
     },
     view: { lat: {{ $startLat }}, lon: {{ $startLon }}, zoom: {{ $startZoom }} },
     style: { weight: {{ $lineWeight }}, opacity: {{ $lineOpacity }} },

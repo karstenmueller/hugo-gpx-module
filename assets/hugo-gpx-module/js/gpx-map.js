@@ -209,11 +209,12 @@
         const osm = Leaflet.tileLayer(this.config.tiles.osm.url, { maxZoom: 19, attribution: this.config.tiles.osm.attr });
         const topo = Leaflet.tileLayer(this.config.tiles.topo.url, { maxZoom: 17, attribution: this.config.tiles.topo.attr });
         const satellite = Leaflet.tileLayer(this.config.tiles.sat.url, { attribution: this.config.tiles.sat.attr });
+        const seamarksEnabled = this.config.showSeamarks === true || this.config.showSeamarks === 'true';
 
-        // Helpers for the land mask of the depth shading. Esri Light Gray Canvas tiles send CORS
-        // headers, so their pixels can be read: water there is rgb(208,207,212), land neutral grey
-        // (r = g = b). The blue excess gives each pixel's water share (0..1), which keeps the
-        // anti-aliased coastline soft.
+        // Helpers for tiles recoloured in the browser (marine base map, land mask of the depth
+        // shading). Esri Light Gray Canvas tiles send CORS headers, so their pixels can be read:
+        // water there is rgb(208,207,212), land neutral grey (r = g = b). The blue excess gives
+        // each pixel's water share (0..1), which keeps the anti-aliased coastline soft.
         const ESRI_GRAY = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
         const loadImg = (url) => new Promise((resolve) => {
           const img = new Image();
@@ -230,18 +231,72 @@
           return g.getImageData(0, 0, 256, 256).data;
         };
         const waterShare = (m, i) => (m[i + 3] === 0 || m[i] > 236) ? 0 : Math.min(1, Math.max(0, (m[i + 2] - m[i] - 0.5) / 3.5));
+        const isWaterPx = (m, i) => waterShare(m, i) >= 0.5;
+
+        // Marine mode: "Standard" becomes a calm chart in the style of sailing apps (Orca):
+        // light grey land with pale green woods, white water, thin blue coastline,
+        // quiet labels. Geometry comes from the Esri Light Gray Canvas tile; the green areas are
+        // read from the OSM tile of the same place (not shown itself). Normal mode keeps OSM.
+        let standard = osm;
+        const marineTiles = this.config.tiles.marine;
+        if (seamarksEnabled && marineTiles && marineTiles.url) {
+          if (!this.map.getPane('gpxLabels')) this.map.createPane('gpxLabels').style.zIndex = 255;
+          const osmUrl = this.config.tiles.osm.url;
+          const osmTileUrl = (c) => Leaflet.Util.template(osmUrl, Object.assign({ s: 'abc'[Math.abs(c.x + c.y) % 3], r: '' }, c));
+          // Palette taken from an Orca screenshot: land light grey rgb(230,229,227), woods pale
+          // green rgb(214,226,206), water white, thin blue coastline. Esri land is rgb(239,239,239);
+          // the offset keeps its roads and built-up areas as slightly darker grey lines.
+          const LAND_TINT = [-9, -10, -12], LAND_GREEN = [214, 226, 206], COAST = [120, 168, 212];
+          const ChartLayer = Leaflet.GridLayer.extend({
+            createTile(coords, done) {
+              const tile = document.createElement('canvas');
+              tile.width = tile.height = 256;
+              const base = Leaflet.Util.template(marineTiles.url, coords);
+              Promise.all([loadImg(base), loadImg(osmTileUrl(coords))]).then(([bImg, oImg]) => {
+                if (bImg) {
+                  const g = tile.getContext('2d');
+                  const out = g.createImageData(256, 256);
+                  const b = pixels(bImg), v = oImg ? pixels(oImg) : null, o = out.data;
+                  for (let i = 0; i < b.length; i += 4) {
+                    const t = waterShare(b, i);
+                    const x = (i >> 2) & 255, y = i >> 10;
+                    const coast = t >= 0.5 && ((x < 255 && !isWaterPx(b, i + 4)) || (y < 255 && !isWaterPx(b, i + 1024)) ||
+                      (x > 0 && !isWaterPx(b, i - 4)) || (y > 0 && !isWaterPx(b, i - 1024)));
+                    // land: Esri grey shifted to the Orca grey; OSM woods (rgb 173,209,158) in pale green
+                    let land = [b[i] + LAND_TINT[0], b[i + 1] + LAND_TINT[1], b[i + 2] + LAND_TINT[2]];
+                    if (v && v[i] < 190 && v[i + 1] - v[i] > 25 && v[i + 1] - v[i + 2] > 25) land = LAND_GREEN;
+                    const water = coast ? COAST : [255, 255, 255];
+                    const w = coast ? 1 : t;
+                    o[i] = land[0] + (water[0] - land[0]) * w;
+                    o[i + 1] = land[1] + (water[1] - land[1]) * w;
+                    o[i + 2] = land[2] + (water[2] - land[2]) * w;
+                    o[i + 3] = 255;
+                  }
+                  g.putImageData(out, 0, 0);
+                }
+                done(null, tile);
+              });
+              return tile;
+            }
+          });
+          // Only the Esri Light Gray tiles can be recoloured; another marineUrl is shown as it is
+          const layers = [marineTiles.url === ESRI_GRAY
+            ? new ChartLayer({ maxNativeZoom: 16, maxZoom: 19, attribution: marineTiles.attr })
+            : Leaflet.tileLayer(marineTiles.url, { maxNativeZoom: 16, maxZoom: 19, attribution: marineTiles.attr })];
+          if (marineTiles.labels) layers.push(Leaflet.tileLayer(marineTiles.labels, { maxNativeZoom: 16, maxZoom: 19, pane: 'gpxLabels' }));
+          standard = Leaflet.layerGroup(layers);
+        }
 
         const baseMaps = {};
-        baseMaps[this.config.txt.standard] = osm;
+        baseMaps[this.config.txt.standard] = standard;
         baseMaps[this.config.txt.topo] = topo;
         baseMaps[this.config.txt.satellite] = satellite;
 
         const overlayMaps = {};
 
-        const seamarksEnabled = this.config.showSeamarks === true || this.config.showSeamarks === 'true';
         const harborsLabel = this.config.txt.harbors;
         if (seamarksEnabled) {
-          // Own panes keep the order fixed: base map < depth shading < seamarks < tracks
+          // Own panes keep the order fixed: base map < depth shading < labels < seamarks < tracks
           if (!this.map.getPane('gpxDepth')) {
             this.map.createPane('gpxDepth').style.zIndex = 250;
             this.map.createPane('gpxSeamarks').style.zIndex = 260;
@@ -341,7 +396,7 @@
 
         if (this.config.defaultLayer === 'satellite') satellite.addTo(this.map);
         else if (this.config.defaultLayer === 'topo') topo.addTo(this.map);
-        else osm.addTo(this.map);
+        else standard.addTo(this.map);
 
         Leaflet.control.layers(baseMaps, overlayMaps, { position: 'topright' }).addTo(this.map);
 
