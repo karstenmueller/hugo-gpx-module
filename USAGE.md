@@ -35,6 +35,7 @@ The module supports **Nautical Miles (nm)** and **OpenSeaMap**.
 1.  **Marine Mode**: Use `show-seamarks="true"` to switch the **OpenSeaMap** seamarks on and add the optional layers "Häfen" (harbors) and "Meeresprofil" (GEBCO depth shading) to the map controls. In this mode distances default to **nm**, and the elevation profile and the gain/loss figures (↗/↘) are hidden; set `units="km"`, `elevation="true"` or `elevation-info="true"` to override.
 2.  **Toggle Switch**: Use `show-unit-toggle="true"` to display a button for switching between **km** and **nm**.
 3.  **Units**: Use `units="nm"` or `units="km"` to set the start unit for any map.
+4.  **Speed**: If the GPX file has timestamps, each route shows its average and maximum speed (⛵ Ø … · max …) in **kn** when the map shows nm, otherwise in **km/h**; the summary shows them for all visible routes. The average only counts time under way (≥ 1 kn, as in GPS speedsailing rules), so time in harbour or at anchor does not lower it. The maximum is the **fastest nautical mile** (shown as "max … (1 nm)"); tracks shorter than 1 nm use the fastest 5 minutes instead. Long windows like these suit sailing boats and loggers that record every 15–30 s, where a short window would be set by GPS noise. Steps without timestamps, gaps over 30 minutes and implausible jumps (more than 3× the typical speed) are ignored. Without timestamps no speed is shown.
 
 ### Configuration
 Ensure your `gpx` config in `hugo.toml` includes the tile providers.
@@ -103,6 +104,7 @@ You can define default settings for **all** maps across your site in your main c
   markers = true
   showUnitToggle = false  # Show km/nm toggle button (defaults to km)
   showSeamarks = false    # Show Seamarks overlay option in layer control
+  joinGap = 500           # Join track pieces closer than this many metres (0 = off)
   # units = "nm"          # Distance unit on load (km/nm); default km, nm in marine mode
 ```
 
@@ -128,6 +130,7 @@ Any parameter set in the shortcode will override the global configuration.
 | **markers** | `true` | Show/Hide start/end markers. |
 | **show-unit-toggle** | `false` | Shows the km/nm toggle button. If enabled, map starts in **nm** mode. |
 | **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (GEBCO). Also defaults to nautical miles and hides the elevation profile and gain/loss figures; set `units`, `elevation` or `elevation-info` to override. |
+| **join-gap** | `500` | Joins consecutive track pieces of one GPX file into one line when they are at most this many **metres** (and 10 minutes) apart. Useful for files from gpx.studio and similar tools that split a trip into several tracks. `0` switches it off. |
 | **units** | `km` (`nm` with `show-seamarks` or `show-unit-toggle`) | Distance unit on load: `km` or `nm`. |
 | **marker-start-color** | `#2ecc71` | Hex color code for the **Start** marker. |
 | **marker-end-color** | `#e74c3c` | Hex color code for the **End** marker. |

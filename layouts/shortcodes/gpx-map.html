@@ -21,6 +21,7 @@ Licensed under the Apache License, Version 2.0
 {{- $txtWebsite := i18n "gpx_website" | default "Website" -}}
 {{- $txtPhone := i18n "gpx_phone" | default "Tel" -}}
 {{- $txtHarbor := i18n "gpx_harbor" | default "Harbor" -}}
+{{- $txtSpeed := i18n "gpx_speed" | default "Speed" -}}
 
 {{- /* --- 2. GLOBAL CONFIGURATION & DEFAULTS --- */ -}}
 {{- $gpxConf := site.Params.gpx | default dict -}}
@@ -95,7 +96,7 @@ Licensed under the Apache License, Version 2.0
 {{- if .IsNamedParams -}}
   {{- $known := slice "file" "width" "height" "route-min-width" "stat-min-width"
     "elevation-height" "elevation-color" "marker-start-color" "marker-end-color" "elevation_info"
-    "show-stats" "show-route-selector" "elevation" "elevation-info" "markers" "show-unit-toggle" "show-seamarks" "units" -}}
+    "show-stats" "show-route-selector" "elevation" "elevation-info" "markers" "show-unit-toggle" "show-seamarks" "units" "join-gap" -}}
   {{- range $k, $_ := .Params -}}
     {{- if not (or (in $known $k) (findRE `^file[0-9]+$` $k)) -}}
       {{- warnf "%s: hugo-gpx-module: unknown gpx-map parameter %q (ignored)" $.Position $k -}}
@@ -110,6 +111,13 @@ Licensed under the Apache License, Version 2.0
 {{- /* Marker Config */ -}}
 {{- $markerStartColor := .Get "marker-start-color" | default ($gpxConf.markerStartColor | default "#2ecc71") -}}
 {{- $markerEndColor := .Get "marker-end-color" | default ($gpxConf.markerEndColor | default "#e74c3c") -}}
+
+{{- /* Join gap: consecutive track pieces closer than this (metres) are drawn
+     as one line. 0 switches it off. */ -}}
+{{- $joinGap := 500 -}}
+{{- if isset $gpxConf "joingap" -}}{{- $joinGap = index $gpxConf "joingap" -}}{{- end -}}
+{{- with .Get "join-gap" -}}{{- $joinGap = . -}}{{- end -}}
+{{- $joinGap = float $joinGap -}}
 
 {{- /* Track Line Style */ -}}
 {{- $lineWeight := $gpxConf.lineWeight | default 4 -}}
@@ -292,6 +300,12 @@ Licensed under the Apache License, Version 2.0
         </div>
         <div class="stat-item gpx-item-style"
           style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+          <div class="stat-value" data-stat="speed"
+            style="font-weight: bold; color: #17a2b8 !important; font-size: 1.4rem;">--</div>
+          <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtSpeed }}</div>
+        </div>
+        <div class="stat-item gpx-item-style"
+          style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
           <div class="stat-value" data-stat="routeCount"
             style="font-weight: bold; color: #007bff !important; font-size: 1.4rem;">--</div>
           <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtRouteCount }}</div>
@@ -314,6 +328,7 @@ Licensed under the Apache License, Version 2.0
     showUnitToggle: {{ $showUnitToggle }},
     showSeamarks: {{ $showSeamarks }},
     units: {{ $units }},
+    joinGap: {{ $joinGap }},
     tiles: {
       osm: { url: '{{ $osmUrl }}', attr: '{{ $osmAttr | safeJS }}' },
       topo: { url: '{{ $topoUrl }}', attr: '{{ $topoAttr | safeJS }}' },
@@ -332,7 +347,8 @@ Licensed under the Apache License, Version 2.0
       website: '{{ $txtWebsite }}',
       phone: '{{ $txtPhone }}',
       harbor: '{{ $txtHarbor }}',
-      distance: '{{ $txtDist }}'
+      distance: '{{ $txtDist }}',
+      speed: '{{ $txtSpeed }}'
     }
   };
   /* --- CONFIG END --- */

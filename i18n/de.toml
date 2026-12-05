@@ -60,3 +60,6 @@ other = "Tel"
 
 [gpx_harbor]
 other = "Hafen"
+
+[gpx_speed]
+other = "Geschwindigkeit"
