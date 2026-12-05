@@ -5,7 +5,60 @@ All notable changes to the Hugo GPX Module will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.8] - 2026-10-29
+
+### Changed
+- **Shortcode internals:** the per-page marker that keeps vendor assets to a single inclusion now uses `Page.Store` instead of `Page.Scratch`.
+
+### Added
+- **Tests:** guard that a page with several maps links every vendor script and stylesheet exactly once.
+
+### Fixed
+- **Security:** route names from GPX files are now escaped before being inserted into the route selector HTML.
+
+## [1.5.7] - 2026-10-29
+
+### Changed
+- **Script loading:** the vendor and module scripts now use `defer`, so they no longer block HTML parsing. Execution order stays leaflet → d3 → module.
+
+### Added
+- **Tests:** guards for `defer` and script order, a late-loading module script, and a check that hostile shortcode parameters cannot break out of the inline config script.
+
+## [1.5.6] - 2026-10-29
+
+### Fixed
+- **Elevation chart units:** the chart ignored nautical mode and always showed km, because `isNautical` was never set. Axis and tooltip now follow the km/nm toggle.
+- **Harbor popups:** names, websites and phone numbers from the Overpass API are escaped, and website links are limited to http/https.
+- **Translations:** layer names "Häfen"/"Meeresprofil", the fullscreen title, the duration label and the unit-toggle aria-label are no longer hardcoded (`gpx_layer_harbors`, `gpx_layer_sea_profile`, `gpx_fullscreen`, `gpx_duration`, `gpx_unit_toggle`).
+- **exampleSite:** `languageCode` replaced by `locale` (deprecated since Hugo 0.158), taxonomies disabled to silence the missing-layout warning.
+
+### Changed
+- **Docs:** added a versioning section. Without a version suffix `hugo mod get` resolves to the newest stable tag, pre-releases are ignored, updates need `hugo mod get -u`.
+
+### Added
+- **Tests:** i18n key parity, a guard against hardcoded UI strings, and coverage for the km/nm toggle.
+
+## [1.5.5] - 2026-10-29
+
+### Changed
+- **CSS pipeline:** the stylesheet is plain CSS and is now shipped as `assets/hugo-gpx-module/css/style.css` and minified, instead of being compiled with libsass. Removes the `css.Sass` deprecation warning with Hugo ≥ 0.153 and no longer needs a Sass transpiler. Rendered styles are unchanged.
+
+### Added
+- **Tests:** static checks and the browser smoke test now guard the stylesheet delivery as well.
+
+## [1.5.4] - 2026-10-29
+
+### Fixed
+- **Leaflet global shadowing:** Leaflet is read from `window.L` via `getLeaflet()` instead of the bare identifier `L`, so a page-level `const L = ...` no longer breaks every map with `L.map is not a function`. Based on the fix in [karstenmueller/hugo-gpx-module](https://github.com/karstenmueller/hugo-gpx-module).
+- **Missing Leaflet:** init retries for about 5 seconds, then logs `GPX Init Error: Leaflet (window.L) is not available` instead of retrying forever.
+- **Relative GPX paths:** `file="track.gpx"` is resolved against the site `baseURL` instead of the page URL, so nested pages no longer fail with a 404. Paths starting with `/`, `./`, `../` and absolute URLs are unchanged.
+- **Elevation chart:** no longer drawn while its container has no layout size (fullscreen, hidden tabs), which produced negative SVG dimensions and console errors.
+
+### Changed
+- **exampleSite:** `marine.md` map loads again (path fix above); added a `favicon.ico`.
+
+### Added
+- **Tests:** `tests/` with dependency-free static checks and a Playwright smoke test.
 
 ## [1.5.3] - 2026-03-26
 

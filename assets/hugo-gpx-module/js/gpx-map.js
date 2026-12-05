@@ -1,26 +1,30 @@
 (function (global) {
   'use strict';
 
-// Leaflet's browser build exposes its API as window.L.
-    //
-    // Do not use the bare identifier `L` throughout this module:
-    // a page may contain a global lexical binding such as `const L = ...`
-    // which shadows window.L without replacing the actual Leaflet object.
-    //
-    // Keeping an explicit local reference avoids collisions with themes
-    // and other JavaScript bundles.
-    const Leaflet = global.L;
+  // Resolve Leaflet from window.L on each use: a page-level `const L` shadows
+  // the bare identifier and breaks every map.
+  function getLeaflet() {
+    const leaflet = global.L;
+    if (!leaflet || typeof leaflet.map !== 'function' || !leaflet.control) return null;
+    return leaflet;
+  }
 
-    if (
-        !Leaflet ||
-        typeof Leaflet.map !== "function" ||
-        !Leaflet.control ||
-        typeof Leaflet.control.layers !== "function"
-    ) {
-        throw new Error(
-            "GPX Map: Leaflet is not available or incomplete on window.L"
-        );
-    }
+  // Third-party text (e.g. OSM tags) must never reach innerHTML unescaped.
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function safeHttpUrl(value) {
+    try {
+      const url = new URL(value, global.location.href);
+      return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : null;
+    } catch { return null; }
+  }
+
+  // Module-wide Leaflet reference, resolved lazily from window.L by init() (see getLeaflet).
+  let Leaflet = null;
 
   class GPXMapHandler {
     constructor(mapId, statsId, gpxFiles, config) {
@@ -127,15 +131,26 @@
     }
 
     async init() {
-        if (!Leaflet) {
-            setTimeout(() => this.init(), 50);
-            return;
+      const L = getLeaflet();
+      if (!L) {
+        // Leaflet not available yet.
+        this._leafletRetries = (this._leafletRetries || 0) + 1;
+        if (this._leafletRetries > 100) {
+          console.error("GPX Init Error: Leaflet (window.L) is not available");
+          return;
         }
-        try { await this.initMap(); await this.loadGPXFiles(); }
-        catch (err) { console.error("GPX Init Error:", err); }
+        setTimeout(() => this.init(), 50);
+        return;
+      }
+      this._leafletRetries = 0;
+      Leaflet = L;
+      try { await this.initMap(); await this.loadGPXFiles(); }
+      catch (err) { console.error("GPX Init Error:", err); }
     }
 
     async initMap() {
+      const L = getLeaflet();
+      if (!L) return Promise.reject('Leaflet (window.L) not available');
       return new Promise((resolve, reject) => {
         const el = document.getElementById(this.mapId);
         if (!el) return reject('Map element missing');
@@ -178,7 +193,7 @@
             btn.style.fontSize = '18px';
             btn.style.color = '#333';
             btn.innerHTML = '⛶';
-            btn.title = "Vollbild";
+            btn.title = this.config.txt.fullscreen;
 
             btn.onclick = (e) => {
               e.stopPropagation();
@@ -203,13 +218,14 @@
         const overlayMaps = {};
 
         const seamarksEnabled = this.config.showSeamarks === true || this.config.showSeamarks === 'true';
+        const harborsLabel = this.config.txt.harbors;
         if (seamarksEnabled) {
           const sea = Leaflet.tileLayer(this.config.tiles.sea.url, { attribution: this.config.tiles.sea.attr });
 
           // WMS Layers for Marine Features
           const wmsUrl = 'https://geoserver.openseamap.org/geoserver/wms';
 
-          // Meeresprofil: Gebco 2021 Shaded Relief
+          // Sea depth profile: GEBCO 2021 shaded relief
           const meeresprofil = Leaflet.tileLayer.wms(wmsUrl, {
             layers: 'gebco2021:gebco_2021',
             format: 'image/png',
@@ -220,12 +236,12 @@
 
 
           overlayMaps[this.config.txt.seamarks] = sea;
-          overlayMaps["Häfen"] = Leaflet.layerGroup(); // Placeholder for vector layer
-          overlayMaps["Meeresprofil"] = meeresprofil;
+          overlayMaps[harborsLabel] = Leaflet.layerGroup(); // Placeholder for vector layer
+          overlayMaps[this.config.txt.seaProfile] = meeresprofil;
 
           // Activate Seamarks by default
           sea.addTo(this.map);
-          this.harborLayer = overlayMaps["Häfen"];
+          this.harborLayer = overlayMaps[harborsLabel];
         }
 
         if (this.config.defaultLayer === 'satellite') satellite.addTo(this.map);
@@ -237,13 +253,13 @@
         // Bind Harbor Events
         if (seamarksEnabled && this.harborLayer) {
           this.map.on('overlayadd', e => {
-            if (e.name === "Häfen") {
+            if (e.name === harborsLabel) {
               this.loadHarbors();
               this.map.on('moveend', this._harborHandler);
             }
           });
           this.map.on('overlayremove', e => {
-            if (e.name === "Häfen") {
+            if (e.name === harborsLabel) {
               this.map.off('moveend', this._harborHandler);
               this.harborLayer.clearLayers();
             }
@@ -258,6 +274,8 @@
     }
 
     async loadHarbors() {
+      const L = getLeaflet();
+      if (!L) return;
       if (!this.harborLayer || !this.map.hasLayer(this.harborLayer)) return;
 
       if (this.map.getZoom() < 10) {
@@ -304,10 +322,11 @@
               })
             });
 
-            let content = `<b>${name}</b>`;
+            let content = `<b>${escapeHtml(name)}</b>`;
             if (el.tags) {
-              if (el.tags.website) content += `<br><a href="${el.tags.website}" target="_blank">${this.config.txt.website}</a>`;
-              if (el.tags.phone) content += `<br>${this.config.txt.phone}: ${el.tags.phone}`;
+              const website = el.tags.website ? safeHttpUrl(el.tags.website) : null;
+              if (website) content += `<br><a href="${escapeHtml(website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(this.config.txt.website)}</a>`;
+              if (el.tags.phone) content += `<br>${escapeHtml(this.config.txt.phone)}: ${escapeHtml(el.tags.phone)}`;
             }
             marker.bindPopup(content);
             this.harborLayer.addLayer(marker);
@@ -396,6 +415,8 @@
     }
 
     async loadSingleGPX(file, index) {
+      const L = getLeaflet();
+      if (!L) return;
       const response = await fetch(file);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
@@ -458,7 +479,9 @@
     }
 
     addStartEndMarkers(index, geojson) {
-      const markers = Leaflet.layerGroup();
+      const L = getLeaflet();
+      if (!L) return;
+      const markers = L.layerGroup();
       geojson.features.forEach(f => {
         const coords = f.geometry.coordinates;
         const flat = (f.geometry.type === 'MultiLineString') ? coords.flat() : coords;
@@ -772,6 +795,8 @@
     }
 
     _drawElevationProfile() {
+      const L = getLeaflet();
+      if (!L) return;
       const containerId = `${this.mapId}-elevation`;
       const container = document.getElementById(containerId);
       const tooltip = document.getElementById(`${this.mapId}-ele-tooltip`);
@@ -784,11 +809,21 @@
       const data = this._prepareElevationData();
       if (data.length === 0) { container.style.display = 'none'; if (this.focusMarker) this.focusMarker.remove(); return; }
       container.style.display = 'block';
-      d3.select("#" + containerId).selectAll("svg").remove();
 
       const margin = { top: 10, right: 5, bottom: 20, left: 35 };
       const width = container.clientWidth - margin.left - margin.right;
       const height = container.clientHeight - margin.top - margin.bottom;
+      if (width <= 0 || height <= 0) {
+        // No layout size yet (fullscreen or hidden container): drawing would
+        // produce negative SVG dimensions. Retry after the layout pass.
+        this._eleRetries = (this._eleRetries || 0) + 1;
+        if (this._eleRetries <= 20) setTimeout(() => this._drawElevationProfile(), 100);
+        return;
+      }
+      this._eleRetries = 0;
+
+      d3.select("#" + containerId).selectAll("svg").remove();
+
       const color = this.config.ele.color;
       const svg = d3.select("#" + containerId).append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom).append("g").attr("transform", `translate(${margin.left},${margin.top})`);
       const x = d3.scaleLinear().domain(d3.extent(data, d => this.useNauticalMiles ? d.dist * 0.539957 : d.dist)).range([0, width]);
@@ -852,7 +887,7 @@
         div.style.borderLeft = `5px solid ${visible ? d.color : '#ccc'}`;
         div.onmouseenter = () => this.highlightRoute(id, true);
         div.onmouseleave = () => this.highlightRoute(id, false);
-        const timeStr = s.duration ? `<span class="route-stat-pill gpx-text-muted" title="Duration">⏱ ${this.formatTime(s.duration)}</span>` : '';
+        const timeStr = s.duration ? `<span class="route-stat-pill gpx-text-muted" title="${escapeHtml(this.config.txt.duration)}">⏱ ${this.formatTime(s.duration)}</span>` : '';
         const showEleInfo = String(this.config.ele.info) !== 'false';
         let elePills = '';
         if (showEleInfo) {
@@ -865,7 +900,7 @@
         div.innerHTML = `
             <input type="checkbox" class="gpx-route-checkbox" ${visible ? 'checked' : ''} data-id="${id}">
             <div class="gpx-route-content">
-                <div class="gpx-route-title" title="${d.name}">${d.name}</div>
+                <div class="gpx-route-title" title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</div>
                 <div class="route-details">
                     <span class="route-stat-pill gpx-text-muted">📏 ${this.formatDistance(s.distance)}</span>
                     ${elePills}
@@ -873,7 +908,7 @@
                     ${this._speedPills(s)}
                 </div>
             </div>
-            <button class="gpx-download-btn" data-id="${id}" title="${this.config.txt.download}">📥</button>
+            <button class="gpx-download-btn" data-id="${id}" title="${escapeHtml(this.config.txt.download)}">📥</button>
           `;
 
         const checkbox = div.querySelector('.gpx-route-checkbox');
@@ -917,6 +952,7 @@
     updateAllComponents() { this.createRouteSelector(); if (this.config.showStats) this.calculateAndShowTotalStats(); this._drawElevationProfile(); }
 
     fitToRoutes() {
+      const L = getLeaflet(); if (!L) return;
       const layers = []; this.routeLayers.forEach(l => { if (this.map.hasLayer(l)) layers.push(l); });
       if (layers.length) this.map.flyToBounds(Leaflet.featureGroup(layers).getBounds(), { padding: [20, 20], duration: 1.5 });
     }
