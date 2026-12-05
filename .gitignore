@@ -1,5 +1,6 @@
 # Agent
 .agent/
+.goosehints
 
 # Hugo
 resources/_gen/
@@ -11,3 +12,6 @@ public/
 Thumbs.db
 /resources
 /exampleSite/resources
+
+# Tests
+/tests/.tmp/

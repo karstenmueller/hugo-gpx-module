@@ -7,7 +7,7 @@ This module provides the `gpx-map` shortcode for Hugo. It allows you to embed in
 To display a single GPX file, simply provide the path or filename. The module automatically resolves files in the following priority:
 1. **Page Bundle Resource**: A file in the same folder as the current page (e.g., `file="track.gpx"`). This supports multilingual setups.
 2. **Global Asset**: A file located in `assets/`.
-3. **Static File / URL**: A file in `static/` (e.g., `file="/gpx/track.gpx"`) or a full external URL.
+3. **Static File / URL**: A file in `static/` (e.g., `file="/gpx/track.gpx"`) or a full external URL. Plain relative paths such as `file="track.gpx"` are resolved against the site `baseURL`; paths starting with `/`, `./` or `../` are used verbatim.
 
 ### Single Route
 
@@ -148,3 +148,21 @@ Any parameter set in the shortcode will override the global configuration.
 ```go
 {{< gpx-map file="tour.gpx" show-route-selector="false" >}}
 ```
+
+## 🔢 Versioning & Updates
+
+Releases are semver tags on `main` (e.g. `v1.5.5`). There is no separate stable branch: a plain
+`hugo mod get github.com/ravelzh/hugo-gpx-module` resolves to the newest release, and tags with a
+pre-release suffix (e.g. `v1.6.0-rc.1`) are never selected automatically.
+
+### Updating an existing site
+
+The version is pinned in your `go.mod`, so updates are deliberate:
+
+```bash
+hugo mod get -u github.com/ravelzh/hugo-gpx-module
+hugo mod tidy
+```
+
+Go modules have no version ranges. A future `v2.0.0` would also require a new module path
+(`.../v2`); all `v1.x` releases stay backwards compatible.
