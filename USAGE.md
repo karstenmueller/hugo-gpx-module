@@ -32,8 +32,9 @@ You can load up to 100 files simultaneously. The list is automatically sorted ba
 The module supports **Nautical Miles (nm)** and **OpenSeaMap**.
 
 ### How it works
-1.  **Toggle Switch**: Use `show-unit-toggle="true"` to display a button for switching between **km** and **nm**.
-2.  **OpenSeaMap**: Use `show-seamarks="true"` to add the "Seamarks" layer to the map controls.
+1.  **Marine Mode**: Use `show-seamarks="true"` to switch the **OpenSeaMap** seamarks on and add the optional layers "Häfen" (harbors) and "Meeresprofil" (GEBCO depth shading) to the map controls. In this mode distances default to **nm**, and the elevation profile and the gain/loss figures (↗/↘) are hidden; set `units="km"`, `elevation="true"` or `elevation-info="true"` to override.
+2.  **Toggle Switch**: Use `show-unit-toggle="true"` to display a button for switching between **km** and **nm**.
+3.  **Units**: Use `units="nm"` or `units="km"` to set the start unit for any map.
 
 ### Configuration
 Ensure your `gpx` config in `hugo.toml` includes the tile providers.
@@ -102,6 +103,7 @@ You can define default settings for **all** maps across your site in your main c
   markers = true
   showUnitToggle = false  # Show km/nm toggle button (defaults to km)
   showSeamarks = false    # Show Seamarks overlay option in layer control
+  # units = "nm"          # Distance unit on load (km/nm); default km, nm in marine mode
 ```
 
 -----
@@ -119,13 +121,14 @@ Any parameter set in the shortcode will override the global configuration.
 | **stat-min-width** | `110px` | Minimum width for statistic boxes in the dashboard before wrapping. |
 | **show-stats** | `true` | Shows the dashboard (Distance, Elevation, Time). |
 | **show-route-selector** | `true` | Show/Hide the route selection panel. |
-| **elevation** | `true` | Show/Hide elevation profile on load. |
-| **elevation-info** | `true` | Show/Hide elevation numeric data (gain/loss). Alias: `elevation_info`. |
+| **elevation** | `true` (`false` with `show-seamarks`) | Show/Hide elevation profile on load. |
+| **elevation-info** | `true` (`false` with `show-seamarks`) | Show/Hide elevation numeric data (gain/loss). Alias: `elevation_info`. |
 | **elevation-height** | `150px` | Height of the elevation chart container. |
 | **elevation-color** | `#2980b9` | Hex color code for the elevation chart fill. |
 | **markers** | `true` | Show/Hide start/end markers. |
 | **show-unit-toggle** | `false` | Shows the km/nm toggle button. If enabled, map starts in **nm** mode. |
-| **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (GEBCO). |
+| **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (GEBCO). Also defaults to nautical miles and hides the elevation profile and gain/loss figures; set `units`, `elevation` or `elevation-info` to override. |
+| **units** | `km` (`nm` with `show-seamarks` or `show-unit-toggle`) | Distance unit on load: `km` or `nm`. |
 | **marker-start-color** | `#2ecc71` | Hex color code for the **Start** marker. |
 | **marker-end-color** | `#e74c3c` | Hex color code for the **End** marker. |
 
