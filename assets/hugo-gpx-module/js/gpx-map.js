@@ -1063,14 +1063,14 @@
                     ${this._speedPills(s)}
                 </div>
             </div>
-            <button class="gpx-download-btn" data-id="${id}" title="${escapeHtml(this.config.txt.download)}">📥</button>
+            ${this.config.download !== false ? `<button class="gpx-download-btn" data-id="${id}" title="${escapeHtml(this.config.txt.download)}">📥</button>` : ''}
           `;
 
         const checkbox = div.querySelector('.gpx-route-checkbox');
         checkbox.addEventListener('change', () => this.toggleRoute(id));
 
         const downloadBtn = div.querySelector('.gpx-download-btn');
-        downloadBtn.addEventListener('click', (e) => { e.stopPropagation(); this.downloadGPX(id); });
+        if (downloadBtn) downloadBtn.addEventListener('click', (e) => { e.stopPropagation(); this.downloadGPX(id); });
 
         list.appendChild(div);
       });

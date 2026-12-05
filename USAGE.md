@@ -112,6 +112,7 @@ You can define default settings for **all** maps across your site in your main c
   showSeamarks = false    # Show Seamarks overlay option in layer control
   speedProfile = true     # Marine mode: show the speed profile on load
   depthShading = true     # Marine mode: show the "Sea depth profile" layer on load
+  download = true         # Show the track download button (📥) in the route list
   # hullSpeed = 6.6       # Hull speed in knots, dashed line in the speed profile
   joinGap = 500           # Join track pieces closer than this many metres (0 = off)
   # units = "nm"          # Distance unit on load (km/nm); default km, nm in marine mode
@@ -139,6 +140,7 @@ Any parameter set in the shortcode will override the global configuration.
 | **elevation-height** | `150px` | Height of the elevation chart container. |
 | **elevation-color** | `#2980b9` | Hex color code for the elevation chart fill. |
 | **markers** | `true` | Show/Hide start/end markers. |
+| **download** | `true` | Show/Hide the track download button (📥) in the route list. Site config: `download` under `params.gpx`; a shortcode `download="true"` re-enables it per map. |
 | **show-unit-toggle** | `false` | Shows the km/nm toggle button. If enabled, map starts in **nm** mode. |
 | **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (EMODnet Bathymetry, GEBCO fallback). Also defaults to nautical miles, always shows the speed profile instead of the elevation profile and hides the gain/loss figures; set `units` or `elevation-info` to override those two. |
 | **join-gap** | `500` | Joins consecutive track pieces of one GPX file into one line when they are at most this many **metres** (and 10 minutes) apart. Useful for files from gpx.studio and similar tools that split a trip into several tracks. `0` switches it off. |
