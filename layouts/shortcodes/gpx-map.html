@@ -22,6 +22,7 @@ Licensed under the Apache License, Version 2.0
 {{- $txtPhone := i18n "gpx_phone" | default "Tel" -}}
 {{- $txtHarbor := i18n "gpx_harbor" | default "Harbor" -}}
 {{- $txtSpeed := i18n "gpx_speed" | default "Speed" -}}
+{{- $txtHullSpeed := i18n "gpx_hull_speed" | default "Hull speed" -}}
 
 {{- /* --- 2. GLOBAL CONFIGURATION & DEFAULTS --- */ -}}
 {{- $gpxConf := site.Params.gpx | default dict -}}
@@ -44,6 +45,7 @@ Licensed under the Apache License, Version 2.0
   "show-route-selector" true
   "elevation" true
   "elevation-info" true
+  "speed-profile" true
   "markers" true
   "show-unit-toggle" false
   "show-seamarks" false
@@ -62,19 +64,25 @@ Licensed under the Apache License, Version 2.0
   {{- $flags = merge $flags (dict $name (eq (lower (printf "%v" $val)) "true")) -}}
   {{- $explicit = merge $explicit (dict $name $isSet) -}}
 {{- end -}}
-{{- /* Marine mode: with seamarks on, the elevation profile and the gain/loss
-     figures are off by default (sea tracks have no useful elevation).
-     An explicit param or site config still wins. */ -}}
-{{- if index $flags "show-seamarks" -}}
-  {{- range slice "elevation" "elevation-info" -}}
-    {{- if not (index $explicit .) -}}
-      {{- $flags = merge $flags (dict . false) -}}
-    {{- end -}}
-  {{- end -}}
+{{- /* Profile chart under the map: marine mode always shows the speed profile
+     (speed over ground from the GPX timestamps), never an elevation profile;
+     all other maps show the elevation profile. */ -}}
+{{- $profile := cond (index $flags "show-seamarks") "speed" "elevation" -}}
+{{- $hullSpeed := 0 -}}
+{{- with $gpxConf.hullSpeed -}}{{- $hullSpeed = . -}}{{- end -}}
+{{- with .Get "hull-speed" -}}{{- $hullSpeed = . -}}{{- end -}}
+{{- $hullSpeed = float $hullSpeed -}}
+
+{{- /* Marine mode: the gain/loss figures are off by default (sea tracks have
+     no useful elevation). An explicit param or site config still wins. */ -}}
+{{- if and (index $flags "show-seamarks") (not (index $explicit "elevation-info")) -}}
+  {{- $flags = merge $flags (dict "elevation-info" false) -}}
 {{- end -}}
 {{- $showStats := index $flags "show-stats" -}}
 {{- $showRouteSelector := index $flags "show-route-selector" -}}
-{{- $showElevation := index $flags "elevation" -}}
+{{- /* Chart under the map on load: marine mode uses `speed-profile`
+     (speedProfile in site config), all other maps use `elevation`. */ -}}
+{{- $showElevation := cond (index $flags "show-seamarks") (index $flags "speed-profile") (index $flags "elevation") -}}
 {{- $showEleInfo := index $flags "elevation-info" -}}
 {{- $showMarkers := index $flags "markers" -}}
 {{- $showUnitToggle := index $flags "show-unit-toggle" -}}
@@ -96,7 +104,7 @@ Licensed under the Apache License, Version 2.0
 {{- if .IsNamedParams -}}
   {{- $known := slice "file" "width" "height" "route-min-width" "stat-min-width"
     "elevation-height" "elevation-color" "marker-start-color" "marker-end-color" "elevation_info"
-    "show-stats" "show-route-selector" "elevation" "elevation-info" "markers" "show-unit-toggle" "show-seamarks" "units" "join-gap" -}}
+    "show-stats" "show-route-selector" "elevation" "elevation-info" "speed-profile" "markers" "show-unit-toggle" "show-seamarks" "units" "join-gap" "hull-speed" -}}
   {{- range $k, $_ := .Params -}}
     {{- if not (or (in $known $k) (findRE `^file[0-9]+$` $k)) -}}
       {{- warnf "%s: hugo-gpx-module: unknown gpx-map parameter %q (ignored)" $.Position $k -}}
@@ -329,6 +337,8 @@ Licensed under the Apache License, Version 2.0
     showSeamarks: {{ $showSeamarks }},
     units: {{ $units }},
     joinGap: {{ $joinGap }},
+    profile: {{ $profile }},
+    hullSpeed: {{ $hullSpeed }},
     tiles: {
       osm: { url: '{{ $osmUrl }}', attr: '{{ $osmAttr | safeJS }}' },
       topo: { url: '{{ $topoUrl }}', attr: '{{ $topoAttr | safeJS }}' },
@@ -348,7 +358,8 @@ Licensed under the Apache License, Version 2.0
       phone: '{{ $txtPhone }}',
       harbor: '{{ $txtHarbor }}',
       distance: '{{ $txtDist }}',
-      speed: '{{ $txtSpeed }}'
+      speed: '{{ $txtSpeed }}',
+      hullSpeed: '{{ $txtHullSpeed }}'
     }
   };
   /* --- CONFIG END --- */

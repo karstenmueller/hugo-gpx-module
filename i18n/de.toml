@@ -63,3 +63,6 @@ other = "Hafen"
 
 [gpx_speed]
 other = "Geschwindigkeit"
+
+[gpx_hull_speed]
+other = "Rumpfgeschw."
