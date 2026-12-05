@@ -32,7 +32,7 @@ You can load up to 100 files simultaneously. The list is automatically sorted ba
 The module supports **Nautical Miles (nm)** and **OpenSeaMap**.
 
 ### How it works
-1.  **Marine Mode**: Use `show-seamarks="true"` to switch the **OpenSeaMap** seamarks on and add the optional layers "Häfen" (harbors) and "Meeresprofil" (GEBCO depth shading) to the map controls. In this mode distances default to **nm**, the chart under the map always shows a **speed profile** instead of the elevation profile (no chart if the file has no timestamps), and the gain/loss figures (↗/↘) are hidden; set `units="km"` or `elevation-info="true"` to override those two, and `speed-profile="false"` to start without the speed profile.
+1.  **Marine Mode**: Use `show-seamarks="true"` to switch the **OpenSeaMap** seamarks on and add the layers "Harbors" (optional) and "Sea depth profile" (on by default, `depth-shading="false"` starts without it) (German: "Häfen", "Meeresprofil"; depth shading: EMODnet Bathymetry DTM 2024 for European seas, GEBCO 2021 as global fallback where EMODnet has no data; EMODnet appears from zoom level 7 and uses the GEBCO colour scale, blended continuously without steps, so both look alike, plus chart-app blues (as in Orca) for the shallow 0–25 m that GEBCO leaves uncoloured, darker towards the shore, and drying flats such as the Wadden Sea in olive green; land, including polders and marshes below sea level, stays uncoloured thanks to a land mask from Esri's Light Gray Canvas tiles; below zoom 7 GEBCO alone) to the map controls. In this mode distances default to **nm**, the chart under the map always shows a **speed profile** instead of the elevation profile (no chart if the file has no timestamps), and the gain/loss figures (↗/↘) are hidden; set `units="km"` or `elevation-info="true"` to override those two, and `speed-profile="false"` to start without the speed profile.
 2.  **Toggle Switch**: Use `show-unit-toggle="true"` to display a button for switching between **km** and **nm**.
 3.  **Units**: Use `units="nm"` or `units="km"` to set the start unit for any map.
 4.  **Speed**: If the GPX file has timestamps, each route shows its average and maximum speed (⛵ Ø … · max …) in **kn** when the map shows nm, otherwise in **km/h**; the summary shows them for all visible routes. The average only counts time under way (≥ 1 kn, as in GPS speedsailing rules), so time in harbour or at anchor does not lower it. The maximum is the **fastest nautical mile** (shown as "max … (1 nm)"); tracks shorter than 1 nm use the fastest 5 minutes instead. Long windows like these suit sailing boats and loggers that record every 15–30 s, where a short window would be set by GPS noise. Steps without timestamps, gaps over 30 minutes and implausible jumps (more than 3× the typical speed) are ignored. Without timestamps no speed is shown.
@@ -105,6 +105,7 @@ You can define default settings for **all** maps across your site in your main c
   showUnitToggle = false  # Show km/nm toggle button (defaults to km)
   showSeamarks = false    # Show Seamarks overlay option in layer control
   speedProfile = true     # Marine mode: show the speed profile on load
+  depthShading = true     # Marine mode: show the "Sea depth profile" layer on load
   # hullSpeed = 6.6       # Hull speed in knots, dashed line in the speed profile
   joinGap = 500           # Join track pieces closer than this many metres (0 = off)
   # units = "nm"          # Distance unit on load (km/nm); default km, nm in marine mode
@@ -127,12 +128,13 @@ Any parameter set in the shortcode will override the global configuration.
 | **show-route-selector** | `true` | Show/Hide the route selection panel. |
 | **elevation** | `true` | Show/Hide the elevation profile on load. Not used in marine mode. |
 | **speed-profile** | `true` | Marine mode only: show/hide the speed profile on load. The 📈 button still opens it. |
+| **depth-shading** | `true` | Marine mode only: show the "Sea depth profile" layer (depth shading) on load. With `false` it starts off and can be switched on in the layer menu. |
 | **elevation-info** | `true` (`false` with `show-seamarks`) | Show/Hide elevation numeric data (gain/loss). Alias: `elevation_info`. |
 | **elevation-height** | `150px` | Height of the elevation chart container. |
 | **elevation-color** | `#2980b9` | Hex color code for the elevation chart fill. |
 | **markers** | `true` | Show/Hide start/end markers. |
 | **show-unit-toggle** | `false` | Shows the km/nm toggle button. If enabled, map starts in **nm** mode. |
-| **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (GEBCO). Also defaults to nautical miles, always shows the speed profile instead of the elevation profile and hides the gain/loss figures; set `units` or `elevation-info` to override those two. |
+| **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (EMODnet Bathymetry, GEBCO fallback). Also defaults to nautical miles, always shows the speed profile instead of the elevation profile and hides the gain/loss figures; set `units` or `elevation-info` to override those two. |
 | **join-gap** | `500` | Joins consecutive track pieces of one GPX file into one line when they are at most this many **metres** (and 10 minutes) apart. Useful for files from gpx.studio and similar tools that split a trip into several tracks. `0` switches it off. |
 | **hull-speed** | – (no line) | Marine mode only. Hull speed in **knots**; draws a dashed reference line in the speed profile (e.g. `6.6` for a Contessa 32). Without it, no hull speed line is drawn. The speed profile shows speed over ground from the GPX timestamps, smoothed over 3 minutes, with a dashed line for the average; hovering shows speed, course and time and moves a marker on the map. |
 | **units** | `km` (`nm` with `show-seamarks` or `show-unit-toggle`) | Distance unit on load: `km` or `nm`. |
