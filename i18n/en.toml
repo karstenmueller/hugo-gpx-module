@@ -61,6 +61,12 @@ other = "Tel"
 [gpx_harbor]
 other = "Harbor"
 
+[gpx_speed]
+other = "Speed"
+
+[gpx_hull_speed]
+other = "Hull speed"
+
 [gpx_unit_toggle]
 other = "Toggle units: kilometers (km) / nautical miles (nm)"
 

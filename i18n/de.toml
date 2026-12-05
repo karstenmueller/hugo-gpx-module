@@ -61,6 +61,12 @@ other = "Tel"
 [gpx_harbor]
 other = "Hafen"
 
+[gpx_speed]
+other = "Geschwindigkeit"
+
+[gpx_hull_speed]
+other = "Rumpfgeschw."
+
 [gpx_unit_toggle]
 other = "Einheiten umschalten: Kilometer (km) ↔ Seemeilen (nm)"
 
