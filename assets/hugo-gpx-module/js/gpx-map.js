@@ -216,12 +216,50 @@
         // water there is rgb(208,207,212), land neutral grey (r = g = b). The blue excess gives
         // each pixel's water share (0..1), which keeps the anti-aliased coastline soft.
         const ESRI_GRAY = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-        const loadImg = (url) => new Promise((resolve) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
-          img.src = url;
+        // Requests are shared: tiles that need the same image (the depth tile enlarged beyond
+        // zoom 12, the Esri tile used by both the base map and the land mask) wait for one load.
+        // `owner` (the tile canvas) registers as a user, so a tile that leaves the view before
+        // its images have loaded drops out, and a request nobody needs any more is cancelled
+        // (see cancelOnUnload). Otherwise stale tiles from panning or zooming keep the
+        // browser's few connections per server busy.
+        const pendingImgs = new Map();
+        const loadImg = (url, owner) => {
+          let entry = pendingImgs.get(url);
+          if (!entry) {
+            const img = new Image();
+            entry = { url, img, users: 0 };
+            entry.promise = new Promise((resolve) => {
+              const finish = (ok) => { pendingImgs.delete(url); resolve(ok ? img : null); };
+              let tries = 0;
+              img.crossOrigin = 'anonymous';
+              img.onload = () => finish(true);
+              // The depth server turns requests away now and then, for some seconds after a
+              // burst (the error carries no CORS header), so a failure is tried twice more
+              // after a pause before the tile stays empty.
+              img.onerror = () => {
+                if (tries >= 2 || entry.users <= 0) { finish(false); return; }
+                tries++;
+                setTimeout(() => {
+                  if (pendingImgs.get(url) === entry) img.src = url + (url.includes('?') ? '&' : '?') + '_retry=' + tries;
+                }, tries === 1 ? 1500 : 5000);
+              };
+            });
+            pendingImgs.set(url, entry);
+            img.src = url;
+          }
+          entry.users++;
+          if (owner) (owner._gpxImgs = owner._gpxImgs || []).push(entry);
+          return entry.promise;
+        };
+        const cancelOnUnload = (layer) => layer.on('tileunload', (e) => {
+          (e.tile._gpxImgs || []).forEach((entry) => {
+            if (pendingImgs.get(entry.url) === entry && --entry.users <= 0) {
+              pendingImgs.delete(entry.url);
+              entry.img.onload = entry.img.onerror = null;
+              entry.img.src = '';
+            }
+          });
+          e.tile._gpxImgs = null;
         });
         const pixels = (img) => {
           const c = document.createElement('canvas');
@@ -252,7 +290,7 @@
               const tile = document.createElement('canvas');
               tile.width = tile.height = 256;
               const base = Leaflet.Util.template(marineTiles.url, coords);
-              Promise.all([loadImg(base), loadImg(osmTileUrl(coords))]).then(([bImg, oImg]) => {
+              Promise.all([loadImg(base, tile), loadImg(osmTileUrl(coords), tile)]).then(([bImg, oImg]) => {
                 if (bImg) {
                   const g = tile.getContext('2d');
                   const out = g.createImageData(256, 256);
@@ -281,7 +319,7 @@
           });
           // Only the Esri Light Gray tiles can be recoloured; another marineUrl is shown as it is
           const layers = [marineTiles.url === ESRI_GRAY
-            ? new ChartLayer({ maxNativeZoom: 16, maxZoom: 19, attribution: marineTiles.attr })
+            ? cancelOnUnload(new ChartLayer({ maxNativeZoom: 16, maxZoom: 19, updateWhenZooming: false, attribution: marineTiles.attr }))
             : Leaflet.tileLayer(marineTiles.url, { maxNativeZoom: 16, maxZoom: 19, attribution: marineTiles.attr })];
           if (marineTiles.labels) layers.push(Leaflet.tileLayer(marineTiles.labels, { maxNativeZoom: 16, maxZoom: 19, pane: 'gpxLabels' }));
           standard = Leaflet.layerGroup(layers);
@@ -311,77 +349,183 @@
             transparent: true,
             opacity: 0.8,
             pane: 'gpxDepth',
+            updateWhenZooming: false,
             attribution: '<a href="https://www.gebco.net/" target="_blank" rel="noopener">GEBCO</a>'
           });
           // 2. EMODnet Bathymetry DTM (WMS, GeoServer): European seas, much finer near the coast.
-          //    Coloured server-side with the GEBCO colour scale of the OpenSeaMap layer above, so
-          //    both layers match at zoom 7. ColorMap type "ramp" blends continuously between the
-          //    anchors (no steps), and bilinear interpolation smooths the ~115 m grid.
-          //    Areas without EMODnet data stay transparent (GEBCO shows through there).
-          const depthRamp = [ // [depth in m (negative = below sea level), colour, opacity]
-            [-5750, '#0D247F', 1], [-5250, '#122E8F', 1], [-4750, '#16399D', 1], [-4250, '#1C43AA', 1],
-            [-3750, '#214FB7', 1], [-3250, '#285CC1', 1], [-2750, '#3067CB', 1], [-2250, '#3A76D3', 1],
-            [-1875, '#4283DA', 1], [-1625, '#4E92E0', 1], [-1375, '#57A3E7', 1], [-1125, '#63B6EC', 1],
-            [-875, '#72C6F1', 1], [-625, '#82D2F5', 1], [-375, '#92DFF8', 1], [-175, '#A6F1FC', 1],
-            [-75, '#C1F7FD', 1], [-25, '#DBFFFF', 1],
-            // 0-25 m: GEBCO leaves this uncoloured; shallow water gets the blues of Orca
-            // (read from an Orca screenshot: 0-2 m rgb(140,184,208), 2-5 m rgb(184,210,226),
-            // 5-10 m rgb(210,228,236)), blended continuously into the GEBCO 25-50 m colour.
-            // The values here are lightened by the layer opacity 0.8 over white, so they are
-            // stored a bit darker to show the Orca colours on screen.
-            [-10, '#C7DDE7', 1], [-5, '#A6C7DB', 1], [-2, '#88B5CF', 1], [0, '#6FA6C4', 1],
+          //    Coloured in depth bands: below 25 m the GEBCO bands of the OpenSeaMap layer above,
+          //    so both match at zoom 7; 0-25 m in the steps of the Orca app (2, 4, 6, 10 m).
+          //    Areas without data stay transparent.
+          //    Each entry colours the depths below its value (down to the entry before).
+          //    The colours are stored darker so that the layer opacity 0.8 over the white
+          //    water of the base map shows the Orca colours on screen: c = (orca - 51) / 0.8.
+          const depthBands = [ // [upper bound in m (negative = below sea level), colour]
+            [-5500, '#0D247F'], [-5000, '#122E8F'], [-4500, '#16399D'], [-4000, '#1C43AA'],
+            [-3500, '#214FB7'], [-3000, '#285CC1'], [-2500, '#3067CB'], [-2000, '#3A76D3'],
+            [-1750, '#4283DA'], [-1500, '#4E92E0'], [-1250, '#57A3E7'], [-1000, '#63B6EC'],
+            [-750, '#72C6F1'], [-500, '#82D2F5'], [-250, '#92DFF8'], [-100, '#A6F1FC'],
+            [-50, '#C1F7FD'], [-25, '#DBFFFF'],
+            // Orca (sampled from a screenshot of Langør, Samsø): >10 m white,
+            // 6-10 m rgb(238,245,248), 4-6 m rgb(205,226,236), 2-4 m rgb(172,207,224),
+            // 0-2 m rgb(140,188,212)
+            [-10, '#FFFFFF'], [-6, '#EAF2F6'], [-4, '#C0DBE7'], [-2, '#97C3D8'], [0, '#6FABC9'],
             // Drying flats (above chart datum, e.g. the Wadden Sea) in Orca's olive green
-            // rgb(198,206,174), with a sharp edge at the low-water line; tidal creeks stay blue.
-            // Land is cut away by the water mask below, so polders do not turn olive.
-            [0.01, '#B8C29A', 1], [8, '#B8C29A', 1],
-            [8.5, '#B8C29A', 0]  // higher ground: transparent
+            // rgb(198,206,174). Land is cut away by the water mask below, so polders stay grey.
+            [8, '#B8C29A']
           ];
+          // The server does not deliver the colours themselves but the depth, packed into red
+          // and green of a continuous ramp (red: -6000..-30 m, green: -30..+8.5 m in ~15 cm steps).
+          // The browser turns the depth into the band colour (see below). Values blended between
+          // pixels therefore stay depths, which is what makes the smooth band edges possible.
+          const DEPTH_CODE = [[-6000, 0, 0], [-1000, 60, 0], [-250, 120, 0], [-100, 170, 0], [-30, 255, 0], [8.5, 255, 255]];
+          const rgbHex = (r, g) => '#' + [r, g, 0].map((v) => v.toString(16).padStart(2, '0')).join('');
           const depthSld = '<?xml version="1.0" encoding="UTF-8"?>' +
             '<StyledLayerDescriptor version="1.0.0" xmlns="http://www.opengis.net/sld" xmlns:ogc="http://www.opengis.net/ogc">' +
             '<NamedLayer><Name>emodnet:mean</Name><UserStyle><FeatureTypeStyle><Rule><RasterSymbolizer>' +
             '<ColorMap type="ramp">' +
-            depthRamp.map(([q, c, o]) => `<ColorMapEntry color="${c}" quantity="${q}" opacity="${o}"/>`).join('') +
-            '<ColorMapEntry color="#DBFFFF" quantity="10000" opacity="0"/></ColorMap>' +
+            DEPTH_CODE.map(([q, r, g]) => `<ColorMapEntry color="${rgbHex(r, g)}" quantity="${q}" opacity="1"/>`).join('') +
+            '<ColorMapEntry color="#FFFF00" quantity="8.6" opacity="0"/></ColorMap>' +
             '</RasterSymbolizer></Rule></FeatureTypeStyle></UserStyle></NamedLayer></StyledLayerDescriptor>';
+          const decodeDepth = (r, g) => {
+            if (g > 0) return -30 + g / 255 * 38.5;
+            for (let j = 1; j < DEPTH_CODE.length; j++) {
+              const [q0, r0] = DEPTH_CODE[j - 1], [q1, r1] = DEPTH_CODE[j];
+              if (r <= r1) return q0 + (q1 - q0) * (r - r0) / (r1 - r0);
+            }
+            return -30;
+          };
+          // Depth of each code (r, g), computed once
+          const depthOfCode = new Float32Array(256 * 256);
+          for (let r = 0; r < 256; r++) {
+            for (let g = 0; g < 256; g++) depthOfCode[(r << 8) | g] = decodeDepth(r, g);
+          }
+          const bandOfDepth = (dep) => { // index into depthBands, -1 = transparent
+            for (let j = 0; j < depthBands.length; j++) if (dep < depthBands[j][0]) return j;
+            return -1;
+          };
+          // Depth grid of a server tile (NaN = no data), lightly smoothed (3x3) so the flat
+          // blocks of the ~115 m cells blend into each other. Cached on the image, which is
+          // shared by all tiles cut from it.
+          // Server tiles carry a margin of DM pixels on every side, so smoothing and
+          // interpolation see the neighbouring data and tile borders leave no seams.
+          const DM = 8, DW = 256 + 2 * DM;
+          const depthGrid = (img) => {
+            if (img._gpxDepth) return img._gpxDepth;
+            const c = document.createElement('canvas');
+            c.width = c.height = DW;
+            const cg = c.getContext('2d', { willReadFrequently: true });
+            cg.drawImage(img, 0, 0, DW, DW);
+            const px = cg.getImageData(0, 0, DW, DW).data;
+            const raw = new Float32Array(DW * DW), out = new Float32Array(DW * DW);
+            for (let p = 0, i = 0; p < raw.length; p++, i += 4) {
+              raw[p] = px[i + 3] >= 128 ? depthOfCode[(px[i] << 8) | px[i + 1]] : NaN;
+            }
+            for (let y = 0; y < DW; y++) {
+              for (let x = 0; x < DW; x++) {
+                const p = y * DW + x;
+                if (Number.isNaN(raw[p])) { out[p] = NaN; continue; }
+                let sum = 0, n = 0;
+                for (let dy = -1; dy <= 1; dy++) {
+                  const yy = y + dy;
+                  if (yy < 0 || yy >= DW) continue;
+                  for (let dx = -1; dx <= 1; dx++) {
+                    const xx = x + dx;
+                    if (xx < 0 || xx >= DW) continue;
+                    const v = raw[yy * DW + xx];
+                    if (!Number.isNaN(v)) { sum += v; n++; }
+                  }
+                }
+                out[p] = sum / n;
+              }
+            }
+            img._gpxDepth = out;
+            return out;
+          };
+          // Bilinear sample of the depth grid at (u, v) in tile pixels (0..256); NaN where no data
+          const sampleDepth = (grid, u, v) => {
+            u = Math.min(DW - 1, Math.max(0, u + DM)); v = Math.min(DW - 1, Math.max(0, v + DM));
+            const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(DW - 1, x0 + 1), y1 = Math.min(DW - 1, y0 + 1);
+            const fx = u - x0, fy = v - y0;
+            const a = grid[y0 * DW + x0], b = grid[y0 * DW + x1], c = grid[y1 * DW + x0], d = grid[y1 * DW + x1];
+            if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(c) || Number.isNaN(d)) {
+              return grid[(fy < 0.5 ? y0 : y1) * DW + (fx < 0.5 ? x0 : x1)]; // edge of the data: nearest
+            }
+            return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+          };
+          // Orca's thin contour line is drawn on the shallow side of each edge between the
+          // 0-25 m bands (14 darker on screen = 18 darker stored).
+          const hex = (c) => [1, 3, 5].map((i) => parseInt(c.substr(i, 2), 16));
+          const bandRgb = depthBands.map(([, c]) => hex(c));
+          const SHALLOW_FROM = depthBands.findIndex(([q]) => q === -10); // 10-25 m .. 0-2 m
+          const SHALLOW_TO = SHALLOW_FROM + 4;
           // EMODnet also holds land heights near the coast, so polders, marshes and Köge below
           // sea level would be coloured as sea. Each tile is therefore masked with the water
           // share of the Esri Light Gray Canvas tile for the same place (see waterShare above).
           const R = 20037508.342789244; // half the Web Mercator extent in m
           const depthUrl = ({ x, y, z }) => {
-            const size = 2 * R / Math.pow(2, z);
-            const bbox = [-R + x * size, R - (y + 1) * size, -R + (x + 1) * size, R - y * size].join(',');
+            const size = 2 * R / Math.pow(2, z), mg = size * DM / 256;
+            const bbox = [-R + x * size - mg, R - (y + 1) * size - mg, -R + (x + 1) * size + mg, R - y * size + mg].join(',');
             return 'https://ows.emodnet-bathymetry.eu/wms?service=WMS&request=GetMap&version=1.1.1' +
               '&layers=emodnet:mean&styles=&format=image/png&transparent=true&srs=EPSG:3857' +
-              '&width=256&height=256&bbox=' + bbox +
+              '&width=' + DW + '&height=' + DW + '&bbox=' + bbox +
               '&interpolations=bilinear&SLD_BODY=' + encodeURIComponent(depthSld);
           };
+          // The server renders every tile on request (the own colour scale rules out its tile
+          // cache): about 0.4-0.9 s per tile, roughly 10 tiles per second. It does not interpolate:
+          // each ~115 m grid cell comes back as a flat block, which shows as stair steps along the
+          // band edges when zoomed in. So depth tiles are fetched at most at zoom 10 (one pixel
+          // ~ one grid cell); the browser decodes the depths, smooths the cell blocks and
+          // interpolates bilinearly before cutting into bands: smooth edges, and one request
+          // covers 4 tiles at zoom 11, 64 at zoom 13. The land mask stays at full zoom.
+          const DEPTH_MAX_Z = 10;
           const MaskedDepthLayer = Leaflet.GridLayer.extend({
             createTile(coords, done) {
               const tile = document.createElement('canvas');
               tile.width = tile.height = 256;
-              Promise.all([loadImg(depthUrl(coords)), loadImg(Leaflet.Util.template(ESRI_GRAY, coords))]).then(([dImg, mImg]) => {
+              const k = Math.pow(2, Math.max(0, coords.z - DEPTH_MAX_Z));
+              const dCoords = { x: Math.floor(coords.x / k), y: Math.floor(coords.y / k), z: coords.z - Math.log2(k) };
+              const part = 256 / k, sx = (coords.x % k) * part, sy = (coords.y % k) * part;
+              Promise.all([loadImg(depthUrl(dCoords), tile), loadImg(Leaflet.Util.template(ESRI_GRAY, coords), tile)]).then(([dImg, mImg]) => {
                 if (dImg) {
                   const g = tile.getContext('2d');
-                  g.drawImage(dImg, 0, 0, 256, 256);
-                  if (mImg) {
-                    const out = g.getImageData(0, 0, 256, 256);
-                    const d = out.data, m = pixels(mImg);
-                    for (let i = 0; i < d.length; i += 4) d[i + 3] = Math.round(d[i + 3] * waterShare(m, i));
-                    g.putImageData(out, 0, 0);
+                  const out = g.createImageData(256, 256);
+                  const d = out.data, m = mImg ? pixels(mImg) : null;
+                  const grid = depthGrid(dImg), step = part / 256;
+                  const band = new Int16Array(256 * 256).fill(-1);
+                  for (let p = 0; p < band.length; p++) {
+                    const dep = sampleDepth(grid, sx + ((p & 255) + 0.5) * step - 0.5, sy + ((p >> 8) + 0.5) * step - 0.5);
+                    if (!Number.isNaN(dep)) band[p] = bandOfDepth(dep);
                   }
+                  for (let p = 0, i = 0; p < band.length; p++, i += 4) {
+                    const b = band[p];
+                    if (b < 0) { d[i + 3] = 0; continue; }
+                    let [r, gg, bb] = bandRgb[b];
+                    if (b > SHALLOW_FROM && b <= SHALLOW_TO) {
+                      const x = p & 255, y = p >> 8;
+                      const deeper = (q) => q >= SHALLOW_FROM && q < b;
+                      if ((x < 255 && deeper(band[p + 1])) || (x > 0 && deeper(band[p - 1])) ||
+                          (y < 255 && deeper(band[p + 256])) || (y > 0 && deeper(band[p - 256]))) {
+                        r -= 18; gg -= 18; bb -= 18;
+                      }
+                    }
+                    d[i] = r; d[i + 1] = gg; d[i + 2] = bb;
+                    d[i + 3] = m ? Math.round(255 * waterShare(m, i)) : 255;
+                  }
+                  g.putImageData(out, 0, 0);
                 }
                 done(null, tile);
               });
               return tile;
             }
           });
-          const emodnet = new MaskedDepthLayer({
+          const emodnet = cancelOnUnload(new MaskedDepthLayer({
             minZoom: 7,          // coastal scale; ocean overviews stay with GEBCO only
             maxNativeZoom: 16,   // deepest Esri mask level; scaled beyond
+            updateWhenZooming: false, // no tiles for the zoom levels passed through
             opacity: 0.8,        // same as GEBCO
             pane: 'gpxDepth',
             attribution: '<a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener">EMODnet Bathymetry</a> (CC BY 4.0), land mask © Esri'
-          });
+          }));
           const meeresprofil = Leaflet.layerGroup([gebco, emodnet]);
 
           overlayMaps[this.config.txt.seamarks] = sea;
