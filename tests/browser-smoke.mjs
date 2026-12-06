@@ -14,6 +14,7 @@
 // Run: node tests/browser-smoke.mjs [--keep]
 
 import { execFileSync } from 'node:child_process';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -68,9 +69,9 @@ async function buildFixture() {
 
 go 1.22.0
 
-replace github.com/ravelzh/hugo-gpx-module => ${ROOT}
+replace github.com/karstenmueller/hugo-gpx-module => ${ROOT}
 
-require github.com/ravelzh/hugo-gpx-module v1.2.2 // indirect
+require github.com/karstenmueller/hugo-gpx-module v1.2.2 // indirect
 `);
 
   await writeFile(join(SITE, 'hugo.toml'), `baseURL = 'http://example.invalid/'
@@ -79,7 +80,7 @@ title = 'GPX Module Test Site'
 
 [module]
   [[module.imports]]
-    path = "github.com/ravelzh/hugo-gpx-module"
+    path = "github.com/karstenmueller/hugo-gpx-module"
 
 [params.gpx]
   defaultLayer = "osm"
@@ -105,6 +106,20 @@ title: "Escaping"
 ---
 
 {{< gpx-map file="gpx/global.gpx" height="300px" elevation-color="x'</script><img src=x onerror=alert(1)>" >}}
+`);
+
+  // Fixtures: marine mode with the unit toggle, and marine mode without depth shading.
+  await writeFile(join(SITE, 'content/marine-toggle.md'), `---
+title: "Marine with unit toggle"
+---
+
+{{< gpx-map file="marine.gpx" show-seamarks="true" show-unit-toggle="true" height="400px" >}}
+`);
+  await writeFile(join(SITE, 'content/marine-no-depth.md'), `---
+title: "Marine without depth shading"
+---
+
+{{< gpx-map file="marine.gpx" show-seamarks="true" depth-shading="false" height="400px" >}}
 `);
 
   // Fixture: path resolution variants.
@@ -158,6 +173,32 @@ function serve(dir) {
 // ------------------------------------------------------------------- helpers
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+// Solid-colour 256x256 RGBA PNG, for faking tile servers.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = buf => { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function solidPng([r, g, b, a = 255], size = 256) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; ihdr[9] = 6; // 8 bit RGBA
+  const row = Buffer.alloc(1 + size * 4);
+  for (let x = 0; x < size; x++) row.set([r, g, b, a], 1 + x * 4);
+  const raw = Buffer.concat(Array.from({ length: size }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 async function loadPage(ctx, url, opts = {}) {
   const page = await ctx.newPage();
   const errors = [];
@@ -207,13 +248,21 @@ const browser = await playwright.chromium.launch({
   args: ['--no-sandbox'],
 });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+// Keep the test hermetic: map tiles, WMS images and other external requests get an
+// empty transparent PNG, so results do not depend on the network or third-party servers.
+const EMPTY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+await ctx.route(url => !url.href.startsWith(base), r => r.fulfill({
+  status: 200, contentType: 'image/png', body: EMPTY_PNG,
+  headers: { 'access-control-allow-origin': '*' },
+}));
 
 try {
   // ---------------------------------------------------------------- expected
   // pages: [path, expected routes per map (null = don't care), expect selector?]
   const EXPECT = [
     { path: '/', maps: 5, routes: [1, 1, 2, 2, 0] },
-    { path: '/marine/', maps: 1, routes: [1] },
+    // second marine map starts with speed-profile="false": no chart until the 📈 button
+    { path: '/marine/', maps: 2, routes: [1, 1], charts: [true, false] },
     { path: '/bundle-test/', maps: 2, routes: [1, 1] },
     { path: '/global-shadow/', maps: 1, routes: [2] },
   ];
@@ -230,7 +279,7 @@ try {
     check(`${exp.path}: loaders hidden`, state.every(m => m.loaderHidden), detail);
     check(`${exp.path}: route counts ${exp.routes.join('/')}`, JSON.stringify(state.map(m => m.routes)) === JSON.stringify(exp.routes), detail);
     check(`${exp.path}: route selection rendered`, state.filter(m => m.selectorVisible).length === exp.routes.filter(r => r > 0).length, detail);
-    check(`${exp.path}: elevation charts drawn`, state.every(m => m.elevation >= 1), detail);
+    check(`${exp.path}: profile charts drawn`, state.every((m, i) => (exp.charts?.[i] ?? true) ? m.elevation >= 1 : m.elevation === 0), detail);
     check(`${exp.path}: no negative chart dimensions`, state.every(m => (m.chartWidth ?? 1) > 0 && (m.chartHeight ?? 1) > 0), detail);
     await page.close();
   }
@@ -290,18 +339,24 @@ try {
       (await readFile(join(SITE, 'public/bundle-test/index.html'), 'utf8')).includes('\\/gpx\\/global.gpx'));
   }
 
-  section('Script loading (defer)');
+  section('Script loading (inline loader, keeps order)');
   {
-    const html = await readFile(join(SITE, 'public/index.html'), 'utf8');
-    const tags = [...html.matchAll(/<script src="([^"]*)"[^>]*>/g)];
-    const deferred = tags.filter(t => /\sdefer(\s|>)/.test(t[0]));
-    check('all vendor and module scripts use defer', tags.length >= 3 && deferred.length === tags.length,
-      `${deferred.length}/${tags.length}: ${tags.map(t => t[1].split('/').pop()).join(', ')}`);
-    check('document order is leaflet, d3, module',
-      /leaflet\.min.*\.js"[^>]*defer/.test(html) &&
-      html.indexOf('leaflet.min') < html.indexOf('d3.min') &&
-      html.indexOf('d3.min') < html.indexOf('gpx-map.min'));
-
+    // The shortcode injects Leaflet, d3 and the module once per page from an inline
+    // loader guarded by window.__hugoGpxModuleAssets (Page.Store/Scratch do not survive
+    // `hugo server` rebuilds). Scripts are added with async=false to keep their order.
+    const { page, errors } = await loadPage(ctx, base + '/', { origin: base });
+    await wait(1500);
+    const dom = await page.evaluate(() => [...document.querySelectorAll('script[src]')]
+      .map(s => ({ src: s.src.split('/').pop(), async: s.async })));
+    const names = dom.map(d => d.src);
+    const idx = re => names.findIndex(n => re.test(n));
+    check('loader injects leaflet, d3, module in that order',
+      idx(/^leaflet\.min/) >= 0 && idx(/^leaflet\.min/) < idx(/^d3\.min/) && idx(/^d3\.min/) < idx(/^gpx-map\.min/), names.join(', '));
+    check('injected scripts keep their order (async=false)', dom.filter(d => /leaflet|d3|gpx-map/.test(d.src)).every(d => d.async === false), JSON.stringify(dom));
+    check('no console errors', errors.length === 0, errors.join('\n       '));
+    await page.close();
+  }
+  {
     // the inline init script polls for GPXMapHandler; a deferred module script
     // must still be picked up
     const { page, errors } = await loadPage(ctx, base + '/', {
@@ -330,15 +385,21 @@ try {
     await page.close();
   }
 
-  section('Assets emitted once per page');
+  section('Assets loaded once per page');
   {
-    const html = await readFile(join(SITE, 'public/index.html'), 'utf8');
-    const scripts = [...html.matchAll(/<script src="([^"]*)"/g)].map(m => m[1]);
-    const styles = [...html.matchAll(/<link rel="stylesheet" href="([^"]*)"/g)].map(m => m[1]);
-    check('5 maps load the module script once', scripts.filter(s => /gpx-map\.min/.test(s)).length === 1, scripts.join(', '));
-    check('vendor scripts once each', scripts.filter(s => /leaflet\.min/.test(s)).length === 1 && scripts.filter(s => /d3\.min/.test(s)).length === 1, scripts.join(', '));
-    check('module stylesheet once', styles.filter(s => /gpx-module\.min/.test(s)).length === 1, styles.join(', '));
-    check('leaflet stylesheet once', styles.filter(s => /leaflet\.min/.test(s)).length === 1, styles.join(', '));
+    const { page } = await loadPage(ctx, base + '/', { origin: base });
+    await wait(1500);
+    const a = await page.evaluate(() => ({
+      scripts: [...document.querySelectorAll('script[src]')].map(s => s.src.split('/').pop()),
+      styles: [...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.href.split('/').pop()),
+      loaders: [...document.querySelectorAll('script:not([src])')].filter(s => s.textContent.includes('__hugoGpxModuleAssets')).length,
+    }));
+    check('every map carries the guarded loader', a.loaders === 5, `${a.loaders} loaders`);
+    check('5 maps load the module script once', a.scripts.filter(s => /gpx-map\.min/.test(s)).length === 1, a.scripts.join(', '));
+    check('vendor scripts once each', a.scripts.filter(s => /leaflet\.min/.test(s)).length === 1 && a.scripts.filter(s => /d3\.min/.test(s)).length === 1, a.scripts.join(', '));
+    check('module stylesheet once', a.styles.filter(s => /gpx-module\.min|style\.min/.test(s)).length === 1, a.styles.join(', '));
+    check('leaflet stylesheet once', a.styles.filter(s => /leaflet\.min/.test(s)).length === 1, a.styles.join(', '));
+    await page.close();
   }
 
   section('No IntersectionObserver (fallback path)');
@@ -357,7 +418,7 @@ try {
 
   section('Unit toggle (nautical)');
   {
-    const { page, errors } = await loadPage(ctx, base + '/marine/', { origin: base });
+    const { page, errors } = await loadPage(ctx, base + '/marine-toggle/', { origin: base });
     await page.locator('.gpx-map').first().scrollIntoViewIfNeeded();
     await wait(2500);
     const read = () => page.evaluate(() => {
@@ -367,12 +428,12 @@ try {
       return {
         summaryUnit: /\((\w+)\)/.exec(sec.querySelector('[data-stat="distance"]')?.nextElementSibling?.textContent.trim() || '')?.[1] || null,
         axisUnit: (ticks.find(t => /\bkm\b|\bnm\b/.test(t)) || '').split(' ').pop() || null,
-        eleAxis: ticks.filter(t => /^\d+$/.test(t)).length,
+        speedAxis: ticks.filter(t => /\bkn\b/.test(t)).length,
       };
     });
     const before = await read();
     check('marine map defaults to nautical miles', before.summaryUnit === 'nm' && before.axisUnit === 'nm', JSON.stringify(before));
-    check('elevation chart drawn', before.eleAxis > 0, JSON.stringify(before));
+    check('marine chart is the speed profile (kn axis)', before.speedAxis > 0, JSON.stringify(before));
     await page.locator('[data-action="unit-toggle"]').first().click();
     await wait(1200);
     const after = await read();
@@ -383,6 +444,79 @@ try {
     check('toggle switches back to nm', back.summaryUnit === 'nm' && back.axisUnit === 'nm', JSON.stringify(back));
     check('no console errors', errors.length === 0, errors.join('\n       '));
     await page.close();
+  }
+
+  section('Marine mode layers');
+  {
+    const layerState = async (path) => {
+      const { page, errors } = await loadPage(ctx, base + path, { origin: base });
+      await page.locator('.gpx-map').first().scrollIntoViewIfNeeded();
+      await wait(3000);
+      const st = await page.evaluate(() => {
+        const sec = document.querySelector('.gpx-map-container');
+        const labels = [...sec.querySelectorAll('.leaflet-control-layers-overlays label')]
+          .map(l => ({ name: l.textContent.trim(), on: l.querySelector('input').checked }));
+        return {
+          labels,
+          depthTiles: sec.querySelectorAll('.leaflet-gpxDepth-pane canvas, .leaflet-gpxDepth-pane img').length,
+          gainLoss: [...sec.querySelectorAll('[data-stat]')].map(e => e.dataset.stat).filter(s => /gain|loss|elevation/i.test(s)),
+        };
+      });
+      return { page, errors, st };
+    };
+    const on = await layerState('/marine-toggle/');
+    const depth = on.st.labels.find(l => /depth|Meeresprofil/i.test(l.name));
+    const marks = on.st.labels.find(l => /seamark|Seezeichen/i.test(l.name));
+    check('seamarks overlay on by default', marks && marks.on, JSON.stringify(on.st.labels));
+    check('sea depth profile overlay on by default', depth && depth.on, JSON.stringify(on.st.labels));
+    check('depth tiles drawn', on.st.depthTiles > 0, `${on.st.depthTiles} tiles`);
+    check('no console errors', on.errors.length === 0, on.errors.join('\n       '));
+    await on.page.close();
+
+    const off = await layerState('/marine-no-depth/');
+    const depthOff = off.st.labels.find(l => /depth|Meeresprofil/i.test(l.name));
+    check('depth-shading="false" starts without the depth profile', depthOff && !depthOff.on && off.st.depthTiles === 0,
+      JSON.stringify({ labels: off.st.labels, tiles: off.st.depthTiles }));
+    await off.page.close();
+  }
+
+  section('Depth bands (EMODnet colours, land mask)');
+  {
+    // EMODnet delivers the depth packed into red/green (see gpx-map.js, DEPTH_CODE);
+    // fake the server with solid tiles of one depth and read the band colour drawn.
+    const code = d => d > -30 ? [255, Math.round((d + 30) / 38.5 * 255), 0]
+      : d > -100 ? [Math.round(170 + (d + 100) / 70 * 85), 0, 0] : [Math.round(120 + (d + 250) / 150 * 50), 0, 0];
+    const WATER = [208, 207, 212], LAND = [239, 239, 239]; // Esri Light Gray Canvas
+    const probe = async (depth, mask) => {
+      const page = await ctx.newPage();
+      const depthPng = solidPng(depth > 8.5 ? [255, 255, 0, 0] : code(depth)); // above +8.5 m the server sends transparent
+      await page.route(/ows\.emodnet-bathymetry\.eu/, r => r.fulfill({ status: 200, contentType: 'image/png', body: depthPng, headers: { 'access-control-allow-origin': '*' } }));
+      await page.route(/World_Light_Gray_Base/, r => r.fulfill({ status: 200, contentType: 'image/png', body: solidPng(mask), headers: { 'access-control-allow-origin': '*' } }));
+      await page.goto(base + '/marine-toggle/', { waitUntil: 'load' });
+      await page.locator('.gpx-map').first().scrollIntoViewIfNeeded();
+      await wait(3000);
+      const px = await page.evaluate(() => {
+        const c = document.querySelector('.leaflet-gpxDepth-pane canvas');
+        return c ? [...c.getContext('2d').getImageData(128, 128, 1, 1).data] : null;
+      });
+      await page.close();
+      return px;
+    };
+    const hex = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+    const near = (a, b) => a && b.every((v, i) => Math.abs(a[i] - v) <= 2);
+    const BANDS = [
+      [-1, '#6FABC9', '0-2 m'], [-3, '#97C3D8', '2-4 m'], [-5, '#C0DBE7', '4-6 m'],
+      [-8, '#EAF2F6', '6-10 m'], [-15, '#FFFFFF', '10-25 m'], [-40, '#DBFFFF', '25-50 m (GEBCO)'],
+      [2, '#B8C29A', 'drying flats'],
+    ];
+    for (const [d, colour, name] of BANDS) {
+      const px = await probe(d, WATER);
+      check(`${name}: ${d} m drawn as ${colour}`, near(px, [...hex(colour), 255]), JSON.stringify(px));
+    }
+    const high = await probe(20, WATER);
+    check('higher ground (+20 m) stays transparent', high && high[3] === 0, JSON.stringify(high));
+    const land = await probe(-3, LAND);
+    check('land mask: -3 m on Esri land stays transparent', land && land[3] === 0, JSON.stringify(land));
   }
 
   section('Leaflet arrives late (retry path)');
@@ -435,8 +569,8 @@ try {
     const { page, errors, notFound } = await loadPage(ctx, base + '/sub/marine/', { origin: base });
     await initAllMaps(page);
     const state = await mapState(page);
-    check('map initialises', state.length === 1 && state[0].init, JSON.stringify(state));
-    check('route loaded', state[0].routes === 1, JSON.stringify(state));
+    check('maps initialise', state.length === 2 && state.every(m => m.init), JSON.stringify(state));
+    check('routes loaded', state.every(m => m.routes === 1), JSON.stringify(state));
     check('no failed requests', notFound.length === 0, notFound.join('\n       '));
     check('no console errors', errors.length === 0, errors.join('\n       '));
     await page.close();
