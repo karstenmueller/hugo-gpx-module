@@ -68,7 +68,7 @@ other = "Speed"
 other = "Hull speed"
 
 [gpx_unit_toggle]
-other = "Toggle units: kilometers (km) / nautical miles (nm)"
+other = "Toggle units: kilometers (km) / nautical miles (M)"
 
 [gpx_fullscreen]
 other = "Fullscreen"

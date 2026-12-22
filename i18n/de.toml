@@ -68,7 +68,7 @@ other = "Geschwindigkeit"
 other = "Rumpfgeschw."
 
 [gpx_unit_toggle]
-other = "Einheiten umschalten: Kilometer (km) ↔ Seemeilen (nm)"
+other = "Einheiten umschalten: Kilometer (km) ↔ Seemeilen (M)"
 
 [gpx_fullscreen]
 other = "Vollbild"

@@ -115,6 +115,15 @@ title: "Marine with unit toggle"
 
 {{< gpx-map file="marine.gpx" show-seamarks="true" show-unit-toggle="true" height="400px" >}}
 `);
+  // Fixture: unit values ("M", its alias "nm", and invalid "m").
+  await writeFile(join(SITE, 'content/units.md'), `---
+title: "Units"
+---
+
+{{< gpx-map file="marine.gpx" units="M" height="300px" >}}
+{{< gpx-map file="marine.gpx" units="nm" height="300px" >}}
+{{< gpx-map file="marine.gpx" units="m" height="300px" >}}
+`);
   await writeFile(join(SITE, 'content/marine-no-depth.md'), `---
 title: "Marine without depth shading"
 ---
@@ -426,13 +435,15 @@ try {
       const svg = sec.querySelector('.elevation-chart-wrapper svg');
       const ticks = svg ? [...svg.querySelectorAll('text')].map(t => t.textContent.trim()).filter(Boolean) : [];
       return {
+        summaryValue: sec.querySelector('[data-stat="distance"]')?.textContent.trim(),
         summaryUnit: /\((\w+)\)/.exec(sec.querySelector('[data-stat="distance"]')?.nextElementSibling?.textContent.trim() || '')?.[1] || null,
-        axisUnit: (ticks.find(t => /\bkm\b|\bnm\b/.test(t)) || '').split(' ').pop() || null,
+        axisUnit: (ticks.find(t => /\bkm\b|\bM\b/.test(t)) || '').split(' ').pop() || null,
         speedAxis: ticks.filter(t => /\bkn\b/.test(t)).length,
       };
     });
     const before = await read();
-    check('marine map defaults to nautical miles', before.summaryUnit === 'nm' && before.axisUnit === 'nm', JSON.stringify(before));
+    check('marine map defaults to nautical miles', before.summaryUnit === 'M' && before.axisUnit === 'M', JSON.stringify(before));
+    check('summary distance is a bare number (unit only in the label)', /^[\d.]+$/.test(before.summaryValue), JSON.stringify(before));
     check('marine chart is the speed profile (kn axis)', before.speedAxis > 0, JSON.stringify(before));
     await page.locator('[data-action="unit-toggle"]').first().click();
     await wait(1200);
@@ -441,7 +452,19 @@ try {
     await page.locator('[data-action="unit-toggle"]').first().click();
     await wait(1200);
     const back = await read();
-    check('toggle switches back to nm', back.summaryUnit === 'nm' && back.axisUnit === 'nm', JSON.stringify(back));
+    check('toggle switches back to M', back.summaryUnit === 'M' && back.axisUnit === 'M', JSON.stringify(back));
+    check('no console errors', errors.length === 0, errors.join('\n       '));
+    await page.close();
+  }
+
+  section('Unit option values');
+  {
+    const { page, errors } = await loadPage(ctx, base + '/units/', { origin: base });
+    // Labels as rendered by Hugo, before any script runs.
+    const html = await (await fetch(base + '/units/')).text();
+    const rendered = [...html.matchAll(/\((km|M|nm|m)\)<\/div>/g)].map(m => m[1]);
+    check('units="M" and alias "nm" render M, invalid "m" falls back to km',
+      rendered.join() === 'M,M,km', rendered.join());
     check('no console errors', errors.length === 0, errors.join('\n       '));
     await page.close();
   }

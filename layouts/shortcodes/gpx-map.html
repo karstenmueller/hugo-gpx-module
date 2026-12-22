@@ -92,15 +92,18 @@ Licensed under the Apache License, Version 2.0
 {{- /* Track download button (📥) in the route list. */ -}}
 {{- $download := index $flags "download" -}}
 
-{{- /* Distance unit: "km" or "nm". Param `units` > site config `units` >
-     "nm" when seamarks or the unit toggle are on > "km". */ -}}
+{{- /* Distance unit: "km" or "M" (nautical miles; "nm" is an alias). Param `units` > site config `units` >
+     "M" when seamarks or the unit toggle are on > "km". */ -}}
 {{- $units := "km" -}}
-{{- if or $showSeamarks $showUnitToggle -}}{{- $units = "nm" -}}{{- end -}}
+{{- if or $showSeamarks $showUnitToggle -}}{{- $units = "M" -}}{{- end -}}
 {{- with $gpxConf.units -}}{{- $units = . -}}{{- end -}}
 {{- with .Get "units" -}}{{- $units = . -}}{{- end -}}
-{{- $units = lower (printf "%v" $units) -}}
-{{- if not (in (slice "km" "nm") $units) -}}
-  {{- warnf "%s: hugo-gpx-module: units must be \"km\" or \"nm\", got %q; using km" .Position $units -}}
+{{- $units = printf "%v" $units -}}
+{{- if eq (lower $units) "nm" -}}{{- $units = "M" -}}{{- end -}}
+{{- if eq (lower $units) "km" -}}{{- $units = "km" -}}{{- end -}}
+{{- /* Case matters for "M": a lowercase "m" would mean metres. */ -}}
+{{- if not (in (slice "km" "M") $units) -}}
+  {{- warnf "%s: hugo-gpx-module: units must be \"km\" or \"M\", got %q; using km" .Position $units -}}
   {{- $units = "km" -}}
 {{- end -}}
 
@@ -150,7 +153,7 @@ Licensed under the Apache License, Version 2.0
 {{- $txtSeamarks := T "gpx_layer_seamarks" | default "Seamarks" -}}
 {{- $txtHarbors := T "gpx_layer_harbors" | default "Harbors" -}}
 {{- $txtSeaProfile := T "gpx_layer_sea_profile" | default "Sea depth profile" -}}
-{{- $txtUnitToggle := T "gpx_unit_toggle" | default "Toggle units: kilometers (km) / nautical miles (nm)" -}}
+{{- $txtUnitToggle := T "gpx_unit_toggle" | default "Toggle units: kilometers (km) / nautical miles (M)" -}}
 {{- $txtFullscreen := T "gpx_fullscreen" | default "Fullscreen" -}}
 {{- $txtDuration := T "gpx_duration" | default "Duration" -}}
 {{- $osmUrl := $gpxConf.osmUrl | default "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" -}}
@@ -280,7 +283,7 @@ Licensed under the Apache License, Version 2.0
           <button type="button" class="gpx-btn gpx-unit-btn" id="{{ $id }}-unit-toggle" data-action="unit-toggle"
             aria-label="{{ $txtUnitToggle }}"
             style="background: #0056b3; color: white; border: none; border-radius: 4px; padding: 0.25rem 0.5rem; margin-right: 0.25rem; cursor: pointer; font-size: 0.8rem; min-width: 2.5rem;"
-            title="{{ $txtUnitToggle }}">nm</button>
+            title="{{ $txtUnitToggle }}">M</button>
           {{- end -}}
           <button type="button" class="gpx-btn" id="{{ $id }}-btn-ele" data-action="toggle-elevation"
             aria-label="{{ $txtProfile }}"

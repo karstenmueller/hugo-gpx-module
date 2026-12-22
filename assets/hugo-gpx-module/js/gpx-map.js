@@ -47,10 +47,10 @@
 
       this.focusMarker = null;
       this.isElevationVisible = this.config.ele.active;
-      // Start unit comes from the shortcode (`units`: "km" | "nm").
+      // Start unit comes from the shortcode (`units`: "km" | "M"; "nm" is the former name of "M").
       // Older configs without it: NM if the unit toggle is shown, otherwise KM.
       this.useNauticalMiles = this.config.units
-        ? this.config.units === 'nm'
+        ? this.config.units === 'M' || this.config.units === 'nm'
         : String(this.config.showUnitToggle) === 'true';
 
       this._harborHandler = this.loadHarbors.bind(this);
@@ -58,7 +58,7 @@
 
     formatDistance(distKm) {
       if (this.useNauticalMiles) {
-        return (distKm * 0.539957).toFixed(2) + " nm";
+        return (distKm * 0.539957).toFixed(2) + " M";
       }
       return distKm.toFixed(2) + " km";
     }
@@ -112,7 +112,7 @@
       if (!btn) return;
 
       if (this.useNauticalMiles) {
-        btn.textContent = 'nm';
+        btn.textContent = 'M';
         btn.style.background = '#0056b3';
       } else {
         btn.textContent = 'km';
@@ -822,7 +822,7 @@
      *  - average = distance / time while under way (>= 1 kn, as in GPS speedsailing
      *    rules), so time in harbour or at anchor does not count
      *  - maximum = fastest nautical mile (a standard sailing speed distance); tracks
-     *    shorter than 1 nm fall back to the fastest 5 minutes
+     *    shorter than 1 M fall back to the fastest 5 minutes
      * Returns avgSpeed/maxSpeed = null when the track has no usable timestamps.
      */
     calculateSpeedStats(geojson) {
@@ -878,7 +878,7 @@
       });
       if (!(movingTime > 0)) return none;
 
-      let maxSpeed = bestWindow(clean, 'd', MAX_DIST), maxBasis = '1 nm';
+      let maxSpeed = bestWindow(clean, 'd', MAX_DIST), maxBasis = '1 M';
       if (maxSpeed === null) { maxSpeed = bestWindow(clean, 'dt', FALLBACK_MS); maxBasis = '5 min'; }
       if (maxSpeed === null) maxBasis = null;
       const avgSpeed = movingDist / (movingTime / 1000);
@@ -1065,7 +1065,7 @@
       refLine(avg, '#28a745', 'Ø');
       refLine(hull, '#dc3545', this.config.txt.hullSpeed || 'Hull');
 
-      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.useNauticalMiles ? " nm" : " km")));
+      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.useNauticalMiles ? " M" : " km")));
       svg.append("g").call(d3.axisLeft(y).ticks(5).tickFormat(d => d + " " + unit));
 
       const focusCircle = svg.append("circle").attr("class", "elevation-focus-circle").attr("r", 5).attr("fill", color).style("opacity", 0);
@@ -1086,7 +1086,7 @@
           focusLine.attr("x1", x(dx(d))).attr("x2", x(dx(d)));
           let left = x(dx(d)) + 10;
           if (left + 120 > width) left = x(dx(d)) - 130;
-          tooltip.innerHTML = `<strong style="color:#000!important;font-weight:bold;">${sp(d).toFixed(1)} ${unit}</strong> · ${Math.round(d.course)}°<br><span style="color:#000!important;">${fmtTime(d.t)} · ${dx(d).toFixed(1)} ${this.useNauticalMiles ? "nm" : "km"}</span>`;
+          tooltip.innerHTML = `<strong style="color:#000!important;font-weight:bold;">${sp(d).toFixed(1)} ${unit}</strong> · ${Math.round(d.course)}°<br><span style="color:#000!important;">${fmtTime(d.t)} · ${dx(d).toFixed(1)} ${this.useNauticalMiles ? "M" : "km"}</span>`;
           tooltip.style.left = left + "px"; tooltip.style.top = Math.max(0, y(sp(d)) - 40) + "px";
           this.focusMarker.setLatLng([d.lat, d.lon]);
         });
@@ -1131,7 +1131,7 @@
       const y = d3.scaleLinear().domain([yExtent[0] - yPadding, yExtent[1] + yPadding]).range([height, 0]);
 
       svg.append("path").datum(data).attr("fill", color).attr("fill-opacity", 0.2).attr("stroke", color).attr("stroke-width", 2).attr("d", d3.area().x(d => x(this.useNauticalMiles ? d.dist * 0.539957 : d.dist)).y0(height).y1(d => y(d.ele)));
-      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.useNauticalMiles ? " nm" : " km")));
+      svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(5).tickFormat(d => d.toFixed(1) + (this.useNauticalMiles ? " M" : " km")));
       svg.append("g").call(d3.axisLeft(y).ticks(5));
 
       const focusCircle = svg.append("circle").attr("class", "elevation-focus-circle").attr("r", 5).attr("fill", this.config.markerEndColor).style("opacity", 0);
@@ -1156,7 +1156,7 @@
           focusLine.attr("x1", x(dispDist)).attr("x2", x(dispDist));
           let toolLeft = x(dispDist) + 10;
           if (toolLeft + 80 > width) toolLeft = x(dispDist) - 90;
-          tooltip.innerHTML = `<strong style="color:#000!important;font-weight:bold;">${dispDist.toFixed(1)} ${this.useNauticalMiles ? "nm" : "km"}</strong><br><span style="color:#000!important;">${Math.round(d.ele)} m</span>`;
+          tooltip.innerHTML = `<strong style="color:#000!important;font-weight:bold;">${dispDist.toFixed(1)} ${this.useNauticalMiles ? "M" : "km"}</strong><br><span style="color:#000!important;">${Math.round(d.ele)} m</span>`;
           tooltip.style.left = toolLeft + "px"; tooltip.style.top = (y(d.ele) - 30) + "px";
           this.focusMarker.setLatLng([d.lat, d.lon]);
         });
@@ -1267,10 +1267,10 @@
           if (s.maxSpeed && (vMax === null || s.maxSpeed > vMax)) { vMax = s.maxSpeed; vMaxBasis = s.maxBasis; }
         }
       });
-      el.querySelector('[data-stat="distance"]').textContent = this.formatDistance(d).replace(/ [a-z]+$/, '');
+      el.querySelector('[data-stat="distance"]').textContent = this.formatDistance(d).replace(/ [a-z]+$/i, '');
 
       const distLabel = el.querySelector('[data-stat="distance"]').nextElementSibling;
-      if (distLabel) distLabel.textContent = `${this.config.txt.distance} (${this.useNauticalMiles ? 'nm' : 'km'})`;
+      if (distLabel) distLabel.textContent = `${this.config.txt.distance} (${this.useNauticalMiles ? 'M' : 'km'})`;
 
       const showEleInfo = String(this.config.ele.info) !== 'false';
       const eleStatItem = el.querySelector('[data-stat="elevation"]').closest('.stat-item');

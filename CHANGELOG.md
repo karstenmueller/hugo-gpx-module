@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Download switch:** new boolean `download` (shortcode) / `download` under `params.gpx` (site config), default `true`. With `false` the route list shows no track download button (📥).
 
+### Changed
+- **Nautical mile symbol:** distances in nautical miles are now displayed as **M** instead of **nm** (map, popups, route list, summary, charts, unit toggle). The option value is now `units="M"`; `units="nm"` still works as an alias.
+
 ## [1.5.8] - 2026-10-29
 
 ### Changed

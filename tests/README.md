@@ -44,7 +44,7 @@ with a built-in static server and drives Chromium through it:
 | Missing Leaflet | aborting `leaflet.js` logs one clear error per map, no uncaught exception |
 | Fullscreen | chart keeps positive dimensions, Escape closes, no SVG dimension errors |
 | Script loading | inline loader injects Leaflet, d3, module once per page, in order |
-| Marine mode | seamarks and sea depth profile on by default, speed profile with kn axis, nm/km toggle, `depth-shading="false"` |
+| Marine mode | seamarks and sea depth profile on by default, speed profile with kn axis, M/km toggle, `depth-shading="false"` |
 | Depth bands | faked EMODnet tiles: 0–2, 2–4, 4–6, 6–10, 10–25 m, GEBCO 25–50 m and drying flats get their colours; higher ground and Esri land stay transparent |
 | Sub-path `baseURL` | site built under `/sub/` loads its GPX files |
 
