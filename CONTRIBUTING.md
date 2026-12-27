@@ -15,14 +15,14 @@ Thank you for your interest in contributing to the Hugo GPX Module! This documen
 
 ```bash
 # Clone your fork
-git clone https://github.com/ravelzh/hugo-gpx-module.git
+git clone https://github.com/karstenmueller/hugo-gpx-module.git
 cd hugo-gpx-module
 
 # Create a test Hugo site
 hugo new site test-site
 cd test-site
 hugo mod init test-site
-hugo mod get https://github.com/ravelzh/hugo-gpx-module.git
+hugo mod get https://github.com/karstenmueller/hugo-gpx-module.git
 
 # Add a test GPX file
 echo "<!-- Test -->" > static/test.gpx

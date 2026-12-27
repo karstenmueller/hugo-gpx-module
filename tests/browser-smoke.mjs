@@ -69,9 +69,9 @@ async function buildFixture() {
 
 go 1.22.0
 
-replace github.com/ravelzh/hugo-gpx-module => ${ROOT}
+replace github.com/karstenmueller/hugo-gpx-module => ${ROOT}
 
-require github.com/ravelzh/hugo-gpx-module v1.2.2 // indirect
+require github.com/karstenmueller/hugo-gpx-module v1.2.2 // indirect
 `);
 
   await writeFile(join(SITE, 'hugo.toml'), `baseURL = 'http://example.invalid/'
@@ -80,7 +80,7 @@ title = 'GPX Module Test Site'
 
 [module]
   [[module.imports]]
-    path = "github.com/ravelzh/hugo-gpx-module"
+    path = "github.com/karstenmueller/hugo-gpx-module"
 
 [params.gpx]
   defaultLayer = "osm"
