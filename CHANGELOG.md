@@ -5,6 +5,14 @@ All notable changes to the Hugo GPX Module will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Download switch:** new boolean `download` (shortcode) / `download` under `params.gpx` (site config), default `true`. With `false` the route list shows no track download button (📥).
+
+### Changed
+- **Nautical mile symbol:** distances in nautical miles are now displayed as **M** instead of **nm** (map, popups, route list, summary, charts, unit toggle). The option value is now `units="M"`; `units="nm"` still works as an alias.
+
 ## [1.5.8] - 2026-10-29
 
 ### Changed
@@ -191,7 +199,7 @@ Integrated from the community fork **[navgatt/hugo-gpx-module](https://github.co
 For questions or issues:
 - **Author**: Martin Vögeli
 - **Demo**: [go-offroad.ch](https://go-offroad.ch)
-- **Repository**: [GitHub Issues](https://github.com/ravelzh/hugo-gpx-module/issues)
+- **Repository**: [GitHub Issues](https://github.com/karstenmueller/hugo-gpx-module/issues)
 
 ## Contributing
 

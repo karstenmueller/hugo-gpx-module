@@ -21,6 +21,8 @@ Licensed under the Apache License, Version 2.0
 {{- $txtWebsite := i18n "gpx_website" | default "Website" -}}
 {{- $txtPhone := i18n "gpx_phone" | default "Tel" -}}
 {{- $txtHarbor := i18n "gpx_harbor" | default "Harbor" -}}
+{{- $txtSpeed := i18n "gpx_speed" | default "Speed" -}}
+{{- $txtHullSpeed := i18n "gpx_hull_speed" | default "Hull speed" -}}
 
 {{- /* --- 2. GLOBAL CONFIGURATION & DEFAULTS --- */ -}}
 {{- $gpxConf := site.Params.gpx | default dict -}}
@@ -32,31 +34,105 @@ Licensed under the Apache License, Version 2.0
 {{- $statMinWidth := .Get "stat-min-width" | default ($gpxConf.statMinWidth | default "110px") -}}
 {{- $id := printf "gpx-map-%d" .Ordinal -}}
 
-{{- /* Features (Stats/Controls) */ -}}
-{{- $defStats := index $gpxConf "showStats" | default "true" -}}
-{{- $showStats := .Get "show-stats" | default $defStats -}}
-{{- $defRouteSelector := index $gpxConf "showRouteSelector" | default "true" -}}
-{{- $showRouteSelector := .Get "show-route-selector" | default $defRouteSelector -}}
+{{- /* Boolean options
+     Shortcode params arrive as strings ("false"), site config as bools.
+     Hugo's `default` treats a bool false as "not set", and a string "false"
+     is truthy in JS. So every flag is normalized here to a real bool.
+     Site config keys are the param names without dashes (lowercased by Hugo),
+     e.g. show-stats -> showStats, elevation-info -> elevationInfo. */ -}}
+{{- $flagDefaults := dict
+  "show-stats" true
+  "show-route-selector" true
+  "elevation" true
+  "elevation-info" true
+  "speed-profile" true
+  "depth-shading" true
+  "markers" true
+  "show-unit-toggle" false
+  "show-seamarks" false
+  "download" true
+-}}
+{{- $flags := dict -}}
+{{- $explicit := dict -}}
+{{- range $name, $def := $flagDefaults -}}
+  {{- $val := $def -}}
+  {{- $isSet := false -}}
+  {{- $cfgKey := replace $name "-" "" -}}
+  {{- if isset $gpxConf $cfgKey -}}{{- $val = index $gpxConf $cfgKey -}}{{- $isSet = true -}}{{- end -}}
+  {{- if eq $name "elevation-info" -}}
+    {{- with $.Get "elevation_info" -}}{{- $val = . -}}{{- $isSet = true -}}{{- end -}}
+  {{- end -}}
+  {{- with $.Get $name -}}{{- $val = . -}}{{- $isSet = true -}}{{- end -}}
+  {{- $flags = merge $flags (dict $name (eq (lower (printf "%v" $val)) "true")) -}}
+  {{- $explicit = merge $explicit (dict $name $isSet) -}}
+{{- end -}}
+{{- /* Profile chart under the map: marine mode always shows the speed profile
+     (speed over ground from the GPX timestamps), never an elevation profile;
+     all other maps show the elevation profile. */ -}}
+{{- $profile := cond (index $flags "show-seamarks") "speed" "elevation" -}}
+{{- $hullSpeed := 0 -}}
+{{- with $gpxConf.hullSpeed -}}{{- $hullSpeed = . -}}{{- end -}}
+{{- with .Get "hull-speed" -}}{{- $hullSpeed = . -}}{{- end -}}
+{{- $hullSpeed = float $hullSpeed -}}
+
+{{- /* Marine mode: the gain/loss figures are off by default (sea tracks have
+     no useful elevation). An explicit param or site config still wins. */ -}}
+{{- if and (index $flags "show-seamarks") (not (index $explicit "elevation-info")) -}}
+  {{- $flags = merge $flags (dict "elevation-info" false) -}}
+{{- end -}}
+{{- $showStats := index $flags "show-stats" -}}
+{{- $showRouteSelector := index $flags "show-route-selector" -}}
+{{- /* Chart under the map on load: marine mode uses `speed-profile`
+     (speedProfile in site config), all other maps use `elevation`. */ -}}
+{{- $showElevation := cond (index $flags "show-seamarks") (index $flags "speed-profile") (index $flags "elevation") -}}
+{{- $showEleInfo := index $flags "elevation-info" -}}
+{{- $showMarkers := index $flags "markers" -}}
+{{- $showUnitToggle := index $flags "show-unit-toggle" -}}
+{{- $showSeamarks := index $flags "show-seamarks" -}}
+{{- /* Track download button (📥) in the route list. */ -}}
+{{- $download := index $flags "download" -}}
+
+{{- /* Distance unit: "km" or "M" (nautical miles; "nm" is an alias). Param `units` > site config `units` >
+     "M" when seamarks or the unit toggle are on > "km". */ -}}
+{{- $units := "km" -}}
+{{- if or $showSeamarks $showUnitToggle -}}{{- $units = "M" -}}{{- end -}}
+{{- with $gpxConf.units -}}{{- $units = . -}}{{- end -}}
+{{- with .Get "units" -}}{{- $units = . -}}{{- end -}}
+{{- $units = printf "%v" $units -}}
+{{- if eq (lower $units) "nm" -}}{{- $units = "M" -}}{{- end -}}
+{{- if eq (lower $units) "km" -}}{{- $units = "km" -}}{{- end -}}
+{{- /* Case matters for "M": a lowercase "m" would mean metres. */ -}}
+{{- if not (in (slice "km" "M") $units) -}}
+  {{- warnf "%s: hugo-gpx-module: units must be \"km\" or \"M\", got %q; using km" .Position $units -}}
+  {{- $units = "km" -}}
+{{- end -}}
+
+{{- /* Warn about unknown named params (typos are otherwise ignored silently) */ -}}
+{{- if .IsNamedParams -}}
+  {{- $known := slice "file" "width" "height" "route-min-width" "stat-min-width"
+    "elevation-height" "elevation-color" "marker-start-color" "marker-end-color" "elevation_info"
+    "show-stats" "show-route-selector" "elevation" "elevation-info" "speed-profile" "depth-shading" "markers" "show-unit-toggle" "show-seamarks" "download" "units" "join-gap" "hull-speed" -}}
+  {{- range $k, $_ := .Params -}}
+    {{- if not (or (in $known $k) (findRE `^file[0-9]+$` $k)) -}}
+      {{- warnf "%s: hugo-gpx-module: unknown gpx-map parameter %q (ignored)" $.Position $k -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 
 {{- /* Elevation Profile Config */ -}}
-{{- $defEle := index $gpxConf "elevation" | default "true" -}}
-{{- $showElevation := .Get "elevation" | default $defEle -}}
 {{- $eleHeight := .Get "elevation-height" | default ($gpxConf.elevationHeight | default "150px") -}}
 {{- $eleColor := .Get "elevation-color" | default ($gpxConf.elevationColor | default "#2980b9") -}}
-{{- $defEleInfo := index $gpxConf "elevationInfo" | default "true" -}}
-{{- $showEleInfo := .Get "elevation-info" | default (.Get "elevation_info" | default $defEleInfo) -}}
 
 {{- /* Marker Config */ -}}
-{{- $defMarkers := index $gpxConf "markers" | default "true" -}}
-{{- $showMarkers := .Get "markers" | default $defMarkers -}}
 {{- $markerStartColor := .Get "marker-start-color" | default ($gpxConf.markerStartColor | default "#2ecc71") -}}
 {{- $markerEndColor := .Get "marker-end-color" | default ($gpxConf.markerEndColor | default "#e74c3c") -}}
 
-{{- /* Marine Options */ -}}
-{{- $defUnitToggle := index $gpxConf "showUnitToggle" | default "false" -}}
-{{- $showUnitToggle := .Get "show-unit-toggle" | default $defUnitToggle -}}
-{{- $defSeamarks := index $gpxConf "showSeamarks" | default "false" -}}
-{{- $showSeamarks := .Get "show-seamarks" | default $defSeamarks -}}
+{{- /* Join gap: consecutive track pieces closer than this (metres) are drawn
+     as one line. 0 switches it off. */ -}}
+{{- $joinGap := 500 -}}
+{{- if isset $gpxConf "joingap" -}}{{- $joinGap = index $gpxConf "joingap" -}}{{- end -}}
+{{- with .Get "join-gap" -}}{{- $joinGap = . -}}{{- end -}}
+{{- $joinGap = float $joinGap -}}
 
 {{- /* Track Line Style */ -}}
 {{- $lineWeight := $gpxConf.lineWeight | default 4 -}}
@@ -77,7 +153,7 @@ Licensed under the Apache License, Version 2.0
 {{- $txtSeamarks := T "gpx_layer_seamarks" | default "Seamarks" -}}
 {{- $txtHarbors := T "gpx_layer_harbors" | default "Harbors" -}}
 {{- $txtSeaProfile := T "gpx_layer_sea_profile" | default "Sea depth profile" -}}
-{{- $txtUnitToggle := T "gpx_unit_toggle" | default "Toggle units: kilometers (km) / nautical miles (nm)" -}}
+{{- $txtUnitToggle := T "gpx_unit_toggle" | default "Toggle units: kilometers (km) / nautical miles (M)" -}}
 {{- $txtFullscreen := T "gpx_fullscreen" | default "Fullscreen" -}}
 {{- $txtDuration := T "gpx_duration" | default "Duration" -}}
 {{- $osmUrl := $gpxConf.osmUrl | default "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" -}}
@@ -87,8 +163,12 @@ Licensed under the Apache License, Version 2.0
 {{- $satUrl := $gpxConf.satUrl | default
 "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" -}}
 {{- $satAttr := $gpxConf.satAttr | default "© Esri" -}}
-{{- $osmSeaUrl := "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png" -}}
-{{- $osmSeaAttr := "Map data: © OpenSeaMap contributors" -}}
+{{- $osmSeaUrl := $gpxConf.seaUrl | default "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png" -}}
+{{- $osmSeaAttr := $gpxConf.seaAttr | default "Map data: © OpenSeaMap contributors" -}}
+{{- /* Calm base map for marine mode (replaces "Standard" there): Esri Light Gray Canvas, base + labels */ -}}
+{{- $marineUrl := $gpxConf.marineUrl | default "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}" -}}
+{{- $marineLabelsUrl := $gpxConf.marineLabelsUrl | default "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}" -}}
+{{- $marineAttr := $gpxConf.marineAttr | default "© Esri, HERE, Garmin, © OpenStreetMap contributors" -}}
 {{- $defaultLayer := $gpxConf.defaultLayer | default "osm" -}}
 
 {{- /* --- 3. GPX FILE PARSING --- */ -}}
@@ -132,29 +212,42 @@ Licensed under the Apache License, Version 2.0
 {{- errorf "hugo-gpx-module: At least one GPX file is required for the gpx-map shortcode (Page: %s)" .Page.Title -}}
 {{- end -}}
 
-{{- /* --- 5. ASSET LOADING (ONCE PER PAGE) --- */ -}}
-{{- if not (.Page.Store.Get "hugo-gpx-module-assets") -}}
-{{- .Page.Store.Set "hugo-gpx-module-assets" true -}}
-
-{{- /* 5.1 Vendor Assets */ -}}
+{{- /* --- 5. ASSET LOADING (ONCE PER PAGE) ---
+     The once-per-page guard runs in the browser, not in Hugo: .Page.Scratch
+     (an alias of .Page.Store since Hugo 0.138) survives `hugo server`
+     rebuilds, so a server-side flag dropped the assets after the first
+     live reload and every map stayed at "Loading map...". */ -}}
 {{- $leafletCss := resources.Get "hugo-gpx-module/lib/leaflet/leaflet.css" | minify | fingerprint -}}
-<link rel="stylesheet" href="{{ $leafletCss.RelPermalink }}" integrity="{{ $leafletCss.Data.Integrity }}"
-  crossorigin="anonymous">
-
 {{- $leafletJs := resources.Get "hugo-gpx-module/lib/leaflet/leaflet.js" | minify | fingerprint -}}
-<script src="{{ $leafletJs.RelPermalink }}" integrity="{{ $leafletJs.Data.Integrity }}"
-  crossorigin="anonymous" defer></script>
-
 {{- $d3Js := resources.Get "hugo-gpx-module/lib/d3/d3.min.js" | minify | fingerprint -}}
-<script src="{{ $d3Js.RelPermalink }}" integrity="{{ $d3Js.Data.Integrity }}" crossorigin="anonymous" defer></script>
-
-{{- /* 5.2 Module Assets */ -}}
 {{- $style := resources.Get "hugo-gpx-module/css/style.css" | minify | resources.Copy "css/gpx-module.css" | fingerprint -}}
-<link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
-
 {{- $script := resources.Get "hugo-gpx-module/js/gpx-map.js" | minify | fingerprint -}}
-<script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}" defer></script>
-{{- end -}}
+<script>
+(function () {
+  if (window.__hugoGpxModuleAssets) return;
+  window.__hugoGpxModuleAssets = true;
+  var head = document.head || document.getElementsByTagName('head')[0];
+  [
+    { href: {{ $leafletCss.RelPermalink }}, integrity: {{ $leafletCss.Data.Integrity }}, cors: true },
+    { href: {{ $style.RelPermalink }}, integrity: {{ $style.Data.Integrity }}, cors: false }
+  ].forEach(function (c) {
+    var l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = c.href; l.integrity = c.integrity;
+    if (c.cors) l.crossOrigin = 'anonymous';
+    head.appendChild(l);
+  });
+  [
+    { src: {{ $leafletJs.RelPermalink }}, integrity: {{ $leafletJs.Data.Integrity }}, cors: true },
+    { src: {{ $d3Js.RelPermalink }}, integrity: {{ $d3Js.Data.Integrity }}, cors: true },
+    { src: {{ $script.RelPermalink }}, integrity: {{ $script.Data.Integrity }}, cors: false }
+  ].forEach(function (j) {
+    var e = document.createElement('script');
+    e.src = j.src; e.integrity = j.integrity; e.async = false; /* keep order */
+    if (j.cors) e.crossOrigin = 'anonymous';
+    head.appendChild(e);
+  });
+})();
+</script>
 
 {{- /* --- 6. HTML OUTPUT --- */ -}}
 <section class="gpx-map-container" aria-label="{{ $txtSummary }}" style="
@@ -186,11 +279,11 @@ Licensed under the Apache License, Version 2.0
         style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem;">
         <h4 style="margin: 0; font-size: 1.1rem; color: #495057 !important;">🗺️ {{ $txtRoutes }}</h4>
         <div class="gpx-route-controls">
-          {{- if eq (printf "%v" $showUnitToggle) "true" -}}
+          {{- if $showUnitToggle -}}
           <button type="button" class="gpx-btn gpx-unit-btn" id="{{ $id }}-unit-toggle" data-action="unit-toggle"
             aria-label="{{ $txtUnitToggle }}"
             style="background: #0056b3; color: white; border: none; border-radius: 4px; padding: 0.25rem 0.5rem; margin-right: 0.25rem; cursor: pointer; font-size: 0.8rem; min-width: 2.5rem;"
-            title="{{ $txtUnitToggle }}">nm</button>
+            title="{{ $txtUnitToggle }}">M</button>
           {{- end -}}
           <button type="button" class="gpx-btn" id="{{ $id }}-btn-ele" data-action="toggle-elevation"
             aria-label="{{ $txtProfile }}"
@@ -212,7 +305,7 @@ Licensed under the Apache License, Version 2.0
   </div>
 
   <!-- Statistics -->
-  {{- if eq (printf "%v" $showStats) "true" -}}
+  {{- if $showStats -}}
   <div class="gpx-stats" id="{{ $id }}-stats" style="margin-top: 1rem; display: none;">
     <div class="gpx-box-style" style="border-radius: 8px; padding: 1rem;">
       <h4 style="margin: 0 0 0.75rem 0; font-size: 1.1rem; color: #495057 !important;">📊 {{ $txtSummary }}</h4>
@@ -221,7 +314,7 @@ Licensed under the Apache License, Version 2.0
           style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
           <div class="stat-value" data-stat="distance"
             style="font-weight: bold; color: #28a745 !important; font-size: 1.4rem;">--</div>
-          <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtDist }} (km)</div>
+          <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtDist }} ({{ $units }})</div>
         </div>
         <div class="stat-item gpx-item-style"
           style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; justify-content: center;">
@@ -233,6 +326,12 @@ Licensed under the Apache License, Version 2.0
           <div class="stat-value" data-stat="time"
             style="font-weight: bold; color: #6610f2 !important; font-size: 1.4rem;">--</div>
           <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtTime }}</div>
+        </div>
+        <div class="stat-item gpx-item-style"
+          style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+          <div class="stat-value" data-stat="speed"
+            style="font-weight: bold; color: #17a2b8 !important; font-size: 1.4rem;">--</div>
+          <div class="stat-label gpx-text-muted" style="font-size: 0.85rem;">{{ $txtSpeed }}</div>
         </div>
         <div class="stat-item gpx-item-style"
           style="text-align: center; padding: 0.75rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
@@ -257,15 +356,22 @@ Licensed under the Apache License, Version 2.0
     defaultLayer: '{{ $defaultLayer }}',
     showUnitToggle: {{ $showUnitToggle }},
     showSeamarks: {{ $showSeamarks }},
+    download: {{ $download }},
+    depthShading: {{ index $flags "depth-shading" }},
+    units: {{ $units }},
+    joinGap: {{ $joinGap }},
+    profile: {{ $profile }},
+    hullSpeed: {{ $hullSpeed }},
     tiles: {
       osm: { url: '{{ $osmUrl }}', attr: '{{ $osmAttr | safeJS }}' },
       topo: { url: '{{ $topoUrl }}', attr: '{{ $topoAttr | safeJS }}' },
       sat: { url: '{{ $satUrl }}', attr: '{{ $satAttr | safeJS }}' },
-      sea: { url: '{{ $osmSeaUrl }}', attr: '{{ $osmSeaAttr | safeJS }}' }
+      sea: { url: '{{ $osmSeaUrl }}', attr: '{{ $osmSeaAttr | safeJS }}' },
+      marine: { url: '{{ $marineUrl }}', labels: '{{ $marineLabelsUrl }}', attr: '{{ $marineAttr | safeJS }}' }
     },
     view: { lat: {{ $startLat }}, lon: {{ $startLon }}, zoom: {{ $startZoom }} },
     style: { weight: {{ $lineWeight }}, opacity: {{ $lineOpacity }} },
-    colors: {{ $colorList | jsonify }},
+    colors: {{ $colorList }},
     txt: {
       standard: '{{ $txtLayerStandard }}',
       topo: '{{ $txtLayerTopo }}',
@@ -279,7 +385,9 @@ Licensed under the Apache License, Version 2.0
       seaProfile: '{{ $txtSeaProfile }}',
       fullscreen: '{{ $txtFullscreen }}',
       duration: '{{ $txtDuration }}',
-      distance: '{{ $txtDist }}'
+      distance: '{{ $txtDist }}',
+      speed: '{{ $txtSpeed }}',
+      hullSpeed: '{{ $txtHullSpeed }}'
     }
   };
   /* --- CONFIG END --- */

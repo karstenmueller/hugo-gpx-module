@@ -12,7 +12,7 @@ Map Preview: [Blog Post](https://go-offroad.ch/en/adventures/jtte-tag-138-157-ma
 * **📈 Interactive Elevation Profile:** A D3.js-powered elevation chart with mouse-hover synchronization: hover over the chart to see the corresponding point on the map. Toggle visibility on/off.
 * **📋 Route Management:** The sidebar shows a summary per track (distance, elevation, duration) with checkboxes to show/hide tracks, instant GPX download buttons, and "Show All / Hide All / Focus" controls.
 * **🌍 Multiple Map Layers:** Switch between **OpenStreetMap**, **OpenTopoMap**, and **Satellite** imagery via an integrated layer control.
-* **⛵ Nautic Mode:** For marine adventures: toggle between **km** and **Nautical Miles (nm)**. Enables **Marine Mode** to overlay **OpenSeaMap** seamarks, display **Harbors** with contact info, and show **Sea Depth Profiles** (GEBCO).
+* **⛵ Nautic Mode:** For marine adventures: `show-seamarks="true"` switches to a calm chart look (light grey land, pale green woods, white water), overlays **OpenSeaMap** seamarks and adds an optional layer for **Harbors** with contact info and **sea depth shading** (EMODnet Bathymetry for European seas, GEBCO everywhere else; on by default, `depth-shading="false"` turns it off). Distances are shown in **Nautical Miles (M)**, the chart under the map becomes a **speed profile** (knots over distance, average and optional hull speed as reference lines), and gain/loss figures are hidden by default (override with `units="km"` or `elevation-info="true"`; hide the speed profile with `speed-profile="false"`); marine mode never shows an elevation profile. An optional button (`show-unit-toggle="true"`) switches between **km** and **M**.
 * **🌐 i18n Ready:** UI labels are fully translatable via Hugo's `i18n` system. Includes English and German out of the box.
 * **🎨 Fully Customizable:** Custom marker colors, track colors, elevation chart colors, and responsive sizing via parameters.
 * **✨ Excellent UX:** Smooth zoom animations (`flyToBounds`), route highlighting on hover, direct GPX download buttons, and **Fullscreen mode**.
@@ -38,7 +38,7 @@ Add the following to your site configuration file:
 ```toml
 [module]
   [[module.imports]]
-    path = "github.com/ravelzh/hugo-gpx-module"
+    path = "github.com/karstenmueller/hugo-gpx-module"
 ```
 
 **OR `config.yaml`**
@@ -46,7 +46,7 @@ Add the following to your site configuration file:
 ```yaml
 module:
   imports:
-    - path: github.com/ravelzh/hugo-gpx-module
+    - path: github.com/karstenmueller/hugo-gpx-module
 ```
 
 ### 3. Download dependencies
@@ -54,7 +54,7 @@ module:
 Run the following command in your terminal to download the module:
 
 ```bash
-hugo mod get github.com/ravelzh/hugo-gpx-module
+hugo mod get github.com/karstenmueller/hugo-gpx-module
 hugo mod tidy
 ```
 
@@ -86,6 +86,7 @@ To display a map, simply use the `gpx-map` shortcode in your Markdown content. T
 This module offers extensive configuration options, including:
 
   * Toggling markers (Start/End)
+  * Hiding the track download button (`download="false"`, or `download = false` under `params.gpx`)
   * Customizing colors
   * Dark mode
   * Disabling statistics
@@ -94,7 +95,7 @@ This module offers extensive configuration options, including:
 
 ## 🤝 Contributing
 
-Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/ravelzh/hugo-gpx-module/issues).
+Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](https://github.com/karstenmueller/hugo-gpx-module/issues).
 
 ## 📋 Changelog
 
@@ -112,8 +113,10 @@ This module is made possible by these awesome open-source projects:
 *   **[D3.js](https://d3js.org/)** - For the dynamic elevation profiles.
 *   **[OpenStreetMap](https://www.openstreetmap.org/)** - Standard map data.
 *   **[OpenTopoMap](https://opentopomap.org/)** - Topographic map tiles.
-*   **[Esri / ArcGIS Online](https://www.esri.com/)** - Satellite imagery.
-*   **[OpenSeaMap](https://www.openseamap.org/)** - Nautical seamark overlays.
+*   **[Esri / ArcGIS Online](https://www.esri.com/)** - Satellite imagery, the Light Gray Canvas base map of marine mode and the land mask that keeps the depth shading off land.
+*   **[OpenSeaMap](https://www.openseamap.org/)** - Nautical seamark overlays and the GEBCO WMS.
+*   **[EMODnet Bathymetry](https://emodnet.ec.europa.eu/en/bathymetry)** - Depth shading for European seas (DTM 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+*   **[GEBCO](https://www.gebco.net/)** - Global depth shading where EMODnet has no data (GEBCO 2021 grid).
 
 ## 👨‍💻 Author
 

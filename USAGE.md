@@ -29,11 +29,13 @@ You can load up to 100 files simultaneously. The list is automatically sorted ba
 
 ## ⚓ Marine Navigation
 
-The module supports **Nautical Miles (nm)** and **OpenSeaMap**.
+The module supports **Nautical Miles (M)** and **OpenSeaMap**.
 
 ### How it works
-1.  **Toggle Switch**: Use `show-unit-toggle="true"` to display a button for switching between **km** and **nm**.
-2.  **OpenSeaMap**: Use `show-seamarks="true"` to add the "Seamarks" layer to the map controls.
+1.  **Marine Mode**: Use `show-seamarks="true"` to switch the **OpenSeaMap** seamarks on, replace the "Standard" base map with a calm chart look (light grey land with pale green woods, white water, thin blue coastline, quiet labels; Topographic and Satellite stay available, pages without marine mode keep OSM), and add the layers "Harbors" (optional) and "Sea depth profile" (on by default, `depth-shading="false"` starts without it) (German: "Häfen", "Meeresprofil"; depth shading: EMODnet Bathymetry DTM 2024 for European seas, GEBCO 2021 as global fallback where EMODnet has no data; EMODnet appears from zoom level 7 and uses the GEBCO depth bands below 25 m, so both look alike, and in shallow water the steps of chart apps such as Orca: 0–2, 2–4, 4–6 and 6–10 m in blues that get lighter with depth, white beyond 10 m, with a thin contour line at each step; drying flats such as the Wadden Sea in olive green; beyond zoom 12 the zoom-12 depth tiles are enlarged (the data grid is ~115 m), which saves server requests; land, including polders and marshes below sea level, stays uncoloured thanks to a land mask from Esri's Light Gray Canvas tiles; below zoom 7 GEBCO alone) to the map controls. In this mode distances default to **nautical miles (M)**, the chart under the map always shows a **speed profile** instead of the elevation profile (no chart if the file has no timestamps), and the gain/loss figures (↗/↘) are hidden; set `units="km"` or `elevation-info="true"` to override those two, and `speed-profile="false"` to start without the speed profile.
+2.  **Toggle Switch**: Use `show-unit-toggle="true"` to display a button for switching between **km** and **M**.
+3.  **Units**: Use `units="M"` (nautical miles, capital M) or `units="km"` to set the start unit for any map. The former value `units="nm"` still works.
+4.  **Speed**: If the GPX file has timestamps, each route shows its average and maximum speed (⛵ Ø … · max …) in **kn** when the map shows M, otherwise in **km/h**; the summary shows them for all visible routes. The average only counts time under way (≥ 1 kn, as in GPS speedsailing rules), so time in harbour or at anchor does not lower it. The maximum is the **fastest nautical mile** (shown as "max … (1 M)"); tracks shorter than 1 M use the fastest 5 minutes instead. Long windows like these suit sailing boats and loggers that record every 15–30 s, where a short window would be set by GPS noise. Steps without timestamps, gaps over 30 minutes and implausible jumps (more than 3× the typical speed) are ignored. Without timestamps no speed is shown.
 
 ### Configuration
 Ensure your `gpx` config in `hugo.toml` includes the tile providers.
@@ -63,6 +65,12 @@ You can define default settings for **all** maps across your site in your main c
   # --- Marine ---
   seaUrl = "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"
   seaAttr = "Map data: © OpenSeaMap contributors"
+  # Calm base map used as "Standard" in marine mode (light grey land, pale green woods, white water).
+  # Default: Esri Light Gray Canvas (base + labels, no key), recoloured in the browser; green areas
+  # come from the OSM tiles. Another marineUrl is shown as it is; marineUrl = "" keeps plain OSM.
+  marineUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+  marineLabelsUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+  marineAttr = "© Esri, HERE, Garmin, © OpenStreetMap contributors"
 
   # --- Default View ---
   # Initial center if no GPX is loaded
@@ -100,8 +108,14 @@ You can define default settings for **all** maps across your site in your main c
   elevation = true
   elevationInfo = true # Show/Hide elevation numeric data (gain/loss)
   markers = true
-  showUnitToggle = false  # Show km/nm toggle button (defaults to km)
+  showUnitToggle = false  # Show km/M toggle button (defaults to km)
   showSeamarks = false    # Show Seamarks overlay option in layer control
+  speedProfile = true     # Marine mode: show the speed profile on load
+  depthShading = true     # Marine mode: show the "Sea depth profile" layer on load
+  download = true         # Show the track download button (📥) in the route list
+  # hullSpeed = 6.6       # Hull speed in knots, dashed line in the speed profile
+  joinGap = 500           # Join track pieces closer than this many metres (0 = off)
+  # units = "M"           # Distance unit on load (km/M); default km, M in marine mode
 ```
 
 -----
@@ -119,13 +133,19 @@ Any parameter set in the shortcode will override the global configuration.
 | **stat-min-width** | `110px` | Minimum width for statistic boxes in the dashboard before wrapping. |
 | **show-stats** | `true` | Shows the dashboard (Distance, Elevation, Time). |
 | **show-route-selector** | `true` | Show/Hide the route selection panel. |
-| **elevation** | `true` | Show/Hide elevation profile on load. |
-| **elevation-info** | `true` | Show/Hide elevation numeric data (gain/loss). Alias: `elevation_info`. |
+| **elevation** | `true` | Show/Hide the elevation profile on load. Not used in marine mode. |
+| **speed-profile** | `true` | Marine mode only: show/hide the speed profile on load. The 📈 button still opens it. |
+| **depth-shading** | `true` | Marine mode only: show the "Sea depth profile" layer (depth shading) on load. With `false` it starts off and can be switched on in the layer menu. |
+| **elevation-info** | `true` (`false` with `show-seamarks`) | Show/Hide elevation numeric data (gain/loss). Alias: `elevation_info`. |
 | **elevation-height** | `150px` | Height of the elevation chart container. |
 | **elevation-color** | `#2980b9` | Hex color code for the elevation chart fill. |
 | **markers** | `true` | Show/Hide start/end markers. |
-| **show-unit-toggle** | `false` | Shows the km/nm toggle button. If enabled, map starts in **nm** mode. |
-| **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (GEBCO). |
+| **download** | `true` | Show/Hide the track download button (📥) in the route list. Site config: `download` under `params.gpx`; a shortcode `download="true"` re-enables it per map. |
+| **show-unit-toggle** | `false` | Shows the km/M toggle button. If enabled, map starts in **M** (nautical miles). |
+| **show-seamarks** | `false` | Enables **Marine Mode**: Adds layers for **Seamarks**, **Harbors**, and **Sea Profile** (EMODnet Bathymetry, GEBCO fallback). Also defaults to nautical miles, always shows the speed profile instead of the elevation profile and hides the gain/loss figures; set `units` or `elevation-info` to override those two. |
+| **join-gap** | `500` | Joins consecutive track pieces of one GPX file into one line when they are at most this many **metres** (and 10 minutes) apart. Useful for files from gpx.studio and similar tools that split a trip into several tracks. `0` switches it off. |
+| **hull-speed** | – (no line) | Marine mode only. Hull speed in **knots**; draws a dashed reference line in the speed profile (e.g. `6.6` for a Contessa 32). Without it, no hull speed line is drawn. The speed profile shows speed over ground from the GPX timestamps, smoothed over 3 minutes, with a dashed line for the average; hovering shows speed, course and time and moves a marker on the map. |
+| **units** | `km` (`M` with `show-seamarks` or `show-unit-toggle`) | Distance unit on load: `km` or `M` (nautical miles; `nm` still works as an alias). |
 | **marker-start-color** | `#2ecc71` | Hex color code for the **Start** marker. |
 | **marker-end-color** | `#e74c3c` | Hex color code for the **End** marker. |
 
